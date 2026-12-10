@@ -620,14 +620,14 @@ function innerStarMaterial() {
 // (관을 겹쳐 그리면 풍선 인형처럼 보여서, 거리장(SDF)을 부드럽게 합쳐 살결이 이어지게 함)
 const MAXSEG = 48;
 const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
-function lightBodyMaterial() {
+function lightBodyMaterial(high = true) {
   const arr = (n) => Array.from({ length: n }, () => new THREE.Vector3());
   return new THREE.ShaderMaterial({
     uniforms: {
       uA: { value: arr(MAXSEG) }, uB: { value: arr(MAXSEG) }, uR: { value: arr(MAXSEG) }, uN: { value: 0 },
       uCen: { value: new THREE.Vector3() }, uExt: { value: new THREE.Vector3(1, 1, 1) }, uWorld: { value: new THREE.Matrix4() },
       uCam: { value: new THREE.Vector3() }, uPad: { value: 0.1 }, uVP: { value: new THREE.Matrix4() }, uK: { value: 0.07 }, uAlpha: { value: 0 }, uBright: { value: 1 }, uTime: { value: 0 }, uHurt: { value: 0 },
-      uWarm: { value: new THREE.Color(1.0, 0.9, 0.72) }, uCool: { value: new THREE.Color(0.62, 0.78, 1.0) },
+      uWarm: { value: new THREE.Color(1.0, 0.9, 0.72) }, uCool: { value: new THREE.Color(0.62, 0.78, 1.0) }, uSoft: { value: 0.5 }, uGain: { value: 1 }, uSat: { value: 1 },
     },
     vertexShader: /* glsl */`
       uniform vec3 uCen, uExt; uniform mat4 uWorld;
@@ -639,7 +639,7 @@ function lightBodyMaterial() {
     fragmentShader: /* glsl */`
       #define MAXSEG ${MAXSEG}
       uniform vec3 uA[MAXSEG]; uniform vec3 uB[MAXSEG]; uniform vec3 uR[MAXSEG]; uniform int uN;
-      uniform vec3 uCen, uExt, uCam; uniform mat4 uWorld, uVP; uniform float uPad, uK, uAlpha, uBright, uTime, uHurt;
+      uniform vec3 uCen, uExt, uCam; uniform mat4 uWorld, uVP; uniform float uPad, uK, uAlpha, uBright, uTime, uHurt, uSoft, uGain, uSat;
       uniform vec3 uWarm, uCool;
       varying vec3 vRig;
       float sdRC(vec3 p, vec3 a, vec3 b, float r1, float r2){
@@ -672,56 +672,55 @@ function lightBodyMaterial() {
         vec3 tmin = min(t0, t1), tmax = max(t0, t1);
         return vec2(max(max(tmin.x, tmin.y), tmin.z), min(min(tmax.x, tmax.y), tmax.z));
       }
+      float fbm(vec3 p){ return n3(p) * 0.55 + n3(p * 2.03 + 7.1) * 0.3 + n3(p * 4.1 + 2.3) * 0.15; }
       void main(){
+        // 빛이 뭉친 덩어리: 몸 안을 지나며 빛을 쌓아 올림. 가장자리는 흐르는 잡음으로 흐트러져 테두리가 보이지 않음.
         vec3 ro = uCam; vec3 rd = normalize(vRig - uCam);
         vec2 tb = box(ro, rd, uCen - uExt * 0.5, uCen + uExt * 0.5);
         float t = max(tb.x, 0.0), tEnd = tb.y;
-        float minD = 1e5, tMin = t; bool hit = false;
-        float eps = 0.0025;
-        for (int i = 0; i < 80; i++) {
-          vec3 p = ro + rd * t; float d = map(p);
-          if (d < minD) { minD = d; tMin = t; }
-          if (d < eps) { hit = true; break; }
-          t += max(d * 0.95, 0.006);
+        float band = uK * uSoft;                 // 흐릿한 가장자리 두께
+        float flowT = uTime * 0.5;
+        float jit = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+        float E = 0.0, Ew = 0.0, minD = 1e5, tFirst = -1.0, core = 0.0;
+        vec3 acc = vec3(0.0);
+        for (int i = 0; i < ${high ? 72 : 40}; i++) {
           if (t > tEnd) break;
-        }
-        vec3 col = vec3(0.0); vec3 pHit;
-        float flowT = uTime * 0.55;
-        if (hit) {
-          pHit = ro + rd * t;
-          vec2 e = vec2(0.003, -0.003);
-          vec3 n = normalize(e.xyy * map(pHit + e.xyy) + e.yyx * map(pHit + e.yyx) + e.yxy * map(pHit + e.yxy) + e.xxx * map(pHit + e.xxx));
-          float ndv = clamp(dot(n, -rd), 0.0, 1.0);
-          float fres = pow(1.0 - ndv, 2.6);
-          // 몸 안을 지나는 빛의 두께 (두꺼운 곳이 더 밝음 = 빛이 쌓임)
-          float thick = 0.0, st = 0.035;
-          vec3 q = pHit - rd * st * fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
-          for (int j = 0; j < 14; j++) {
-            q += rd * st; float d = map(q);
-            if (d > 0.0) break;
-            vec3 w = q * 7.0 + vec3(0.0, -flowT * 2.0, flowT * 0.6);
-            float fl = n3(w) * 0.6 + n3(w * 2.2 + 5.0) * 0.4;
-            thick += st * (0.55 + 0.9 * fl * fl) * smoothstep(0.0, -0.05, d);
+          vec3 p = ro + rd * t;
+          float d = map(p);
+          minD = min(minD, d);
+          if (d > band * 1.2) { t += d - band * 0.9; continue; }   // 빈 곳은 건너뜀
+          // 흐르는 잡음으로 표면을 흐트러뜨림 (위로 피어오르는 빛)
+          vec3 w = p * (4.2 / uK * 0.07) + vec3(0.0, -flowT * 2.2, flowT * 0.5);
+          float nz = fbm(w);
+          float dn = d + (nz - 0.5) * band * 2.4;
+          float dens = smoothstep(band, -band * 0.8, dn);
+          if (dens > 0.001) {
+            if (tFirst < 0.0 && dens > 0.15) tFirst = t;
+            float deep = smoothstep(0.0, -uK * 7.0, d);            // 안쪽일수록 빛이 진함
+            vec3 w2 = p * (4.0 / uK * 0.07) + vec3(flowT * 0.9, -flowT * 3.0, flowT * 0.3);
+            float fl = fbm(w2);
+            float vein = 1.0 - smoothstep(0.0, 0.06, abs(fl - 0.5));  // 몸속을 흐르는 빛 가닥
+            float st = band * ${high ? '0.5' : '0.85'};
+            float fl4 = fl * fl; fl4 *= fl4;
+            float e = dens * st * (0.06 + 1.2 * fl4 + 1.5 * deep * deep + 3.2 * vein * (0.3 + deep));
+            vec3 c = mix(mix(uCool, uWarm, 0.3), mix(uWarm, vec3(1.0), 0.4), clamp(0.1 + 0.3 * fl * fl + 0.8 * deep, 0.0, 1.0));
+            acc += c * e; E += e; core += dens * deep * st;
+            t += st * (0.9 + 0.2 * jit);
+          } else {
+            t += band * 0.45;
           }
-          float body = 1.0 - exp(-thick * 4.5);
-          // 표면을 흐르는 빛결
-          vec3 w2 = pHit * 11.0 + vec3(flowT, -flowT * 1.6, 0.0);
-          float nv = n3(w2) * 0.65 + n3(w2 * 2.3 + 3.0) * 0.35;
-          float vein = 1.0 - smoothstep(0.0, 0.045, abs(nv - 0.5)); // 가늘게 흐르는 빛 가닥
-          float fl2 = n3(pHit * 4.0 + vec3(0.0, -flowT, 0.0));
-          vec3 inner = mix(uCool, uWarm, 0.35 + 0.4 * fl2);
-          col = inner * (0.01 + body * (0.04 + 0.07 * fl2)) + mix(uCool, uWarm, 0.5) * vein * 0.07 * (0.2 + body) * smoothstep(0.35, 0.75, fl2)
-              + uCool * fres * 0.95 + mix(uCool, vec3(1.0), 0.5) * pow(1.0 - ndv, 7.0) * 0.55;
-        } else {
-          pHit = ro + rd * tMin;
         }
-        // 몸 둘레로 번지는 빛무리 (스치고 지나간 광선)
-        float hk = 26.0 / uK * 0.06;
-        float halo = hit ? 0.0 : max(0.0, exp(-max(minD, 0.0) * hk) - exp(-uPad * hk)) * 0.35;
-        col += mix(uWarm, uCool, 0.5) * halo;
+        // 쌓인 빛을 부드럽게 눌러 줌 (두꺼운 곳은 밝게 차오르고 얇은 가장자리는 옅게)
+        float k = 1.1 * uSat / (uK / 0.035);
+        vec3 col = E > 0.0 ? acc / E * (1.0 - exp(-E * k)) * 0.72 : vec3(0.0);
+        col += mix(uWarm, vec3(1.0), 0.5) * (1.0 - exp(-core * k * 0.5)) * 0.14;   // 가운데 뭉친 밝은 심
+        // 몸 둘레로 번지는 옅은 빛무리 (테두리 대신 퍼지는 빛)
+        float hk = 1.0 / (uK * 2.2);
+        col += mix(uWarm, uCool, 0.4) * exp(-max(minD, 0.0) * hk) * 0.022;
         col = mix(col, col * vec3(1.7, 0.5, 0.45), uHurt * 0.7);
-        col *= uAlpha * (0.45 + 0.4 * uBright);
+        col *= uAlpha * (0.5 + 0.45 * uBright) * uGain;
         if (max(col.r, max(col.g, col.b)) < 0.002) discard;
+        vec3 pHit = ro + rd * (tFirst > 0.0 ? tFirst : clamp(t, tb.x, tEnd));
         vec4 cp = uVP * uWorld * vec4(pHit, 1.0);
         gl_FragDepth = clamp((cp.z / cp.w) * 0.5 + 0.5, 0.0, 1.0);
         gl_FragColor = vec4(col, 1.0);
@@ -765,7 +764,8 @@ export class BeastBody {
     this.points.frustumCulled = false;
     this.group.add(this.points);
     // 빛의 몸 (하나로 이어진 매끈한 형체)
-    this.volMat = lightBodyMaterial();
+    this.volMat = lightBodyMaterial(!quality || quality.high !== false);
+    if (con.body === 'relic') { this.volMat.uniforms.uSoft.value = 0.3; this.volMat.uniforms.uGain.value = 1.1; this.volMat.uniforms.uSat.value = 7; }
     this.vol = new THREE.Mesh(UNIT_BOX, this.volMat);
     this.vol.frustumCulled = false;
     this.vol.renderOrder = 4;
@@ -917,7 +917,7 @@ export class BeastBody {
     if (st.vp) this.volMat.uniforms.uVP.value.copy(st.vp);
     if (st.cam) this.volMat.uniforms.uCam.value.copy(st.cam).applyMatrix4(tmpM.copy(this.group.matrixWorld).invert());
     const a = st.alpha * (0.45 + 0.55 * (st.hp ?? 1));
-    this.mat.uniforms.uAlpha.value = a * 0.18; // 몸속 반짝이: 털처럼 보이지 않게 옅게
+    this.mat.uniforms.uAlpha.value = a * 0.07; // 몸속 반짝이: 털처럼 보이지 않게 옅게
     this.mat.uniforms.uBright.value = this.bright;
     this.mat.uniforms.uTime.value = t;
     this.mat.uniforms.uHurt.value = st.hurt || 0;
