@@ -260,7 +260,7 @@ export class World {
       g.computeVertexNormals();
       geos.push(g);
     }
-    const mat = new THREE.MeshStandardMaterial({ color: 0x5a5a5c, roughness: 0.93 });
+    const mat = new THREE.MeshStandardMaterial({ color: 0x3c3c3e, roughness: 0.95 });
     mat.onBeforeCompile = (sh) => {
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vOp; varying vec3 vWn;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvOp = position * 1.7 + vec3(instanceMatrix[3][0], 0.0, instanceMatrix[3][2]) * 0.37; vWn = normalize(mat3(instanceMatrix) * normal);');
@@ -311,9 +311,19 @@ export class World {
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vTp;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTp = position;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vTp; float th(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,37.719))) * 43758.5453); }`)
+        varying vec3 vTp; float th(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,37.719))) * 43758.5453); }
+        float tv(vec3 x){ vec3 i = floor(x); vec3 f = fract(x); f = f*f*(3.0-2.0*f);
+          return mix(mix(mix(th(i),th(i+vec3(1,0,0)),f.x), mix(th(i+vec3(0,1,0)),th(i+vec3(1,1,0)),f.x),f.y),
+                     mix(mix(th(i+vec3(0,0,1)),th(i+vec3(1,0,1)),f.x), mix(th(i+vec3(0,1,1)),th(i+vec3(1,1,1)),f.x),f.y), f.z); }
+        float needles(vec3 p){ return tv(p * 38.0) * 0.55 + tv(p * 105.0 + 7.0) * 0.45; }`)
         .replace('#include <color_fragment>', `#include <color_fragment>
-          diffuseColor.rgb *= 0.7 + 0.6 * th(floor(vTp * 26.0));`);
+          // 잎·바늘 뭉치: 뭉친 곳은 밝고 사이 틈은 깊게 어두움, 줄기 쪽(안쪽)은 그늘
+          float nd = needles(vTp);
+          float rim = smoothstep(0.02, 0.22, length(vTp.xz) / max(0.08, 1.0 - vTp.y * 0.85));
+          diffuseColor.rgb *= (0.35 + 1.0 * nd * nd) * (0.55 + 0.55 * rim) * (0.85 + 0.3 * th(floor(vTp * 3.0)));`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+          { float ne = 0.006; vec3 gq = vec3(needles(vTp + vec3(ne,0,0)), needles(vTp + vec3(0,ne,0)), needles(vTp + vec3(0,0,ne))) - nd;
+            normal = normalize(normal - (viewMatrix * vec4(gq / ne * 0.012, 0.0)).xyz); }`);
     };
     const N = this.q.high ? 1500 : 760;
     const meshes = kinds.map((g) => new THREE.InstancedMesh(g, mat, N));

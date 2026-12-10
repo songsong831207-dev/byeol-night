@@ -407,7 +407,7 @@ function bodyMaterial() {
         float sh = 0.65 + 0.35 * sin(uTime * (1.5 + aSeed * 3.0) + aSeed * 30.0);
         vI = aW * sh;
         vSeed = aSeed;
-        gl_PointSize = clamp(uPx * 420.0 * (0.018 + 0.03 * aSeed) * uScale / -mv.z, 1.0, 9.0 * uPx);
+        gl_PointSize = clamp(uPx * 360.0 * (0.015 + 0.026 * aSeed) * uScale / -mv.z, 1.0, 9.0 * uPx);
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */`
@@ -756,7 +756,7 @@ export class BeastBody {
     if (st.vp) this.volMat.uniforms.uVP.value.copy(st.vp);
     if (st.cam) this.volMat.uniforms.uCam.value.copy(st.cam).applyMatrix4(tmpM.copy(this.group.matrixWorld).invert());
     const a = st.alpha * (0.45 + 0.55 * (st.hp ?? 1));
-    this.mat.uniforms.uAlpha.value = a * 0.3;
+    this.mat.uniforms.uAlpha.value = a * 0.18; // 몸속 반짝이: 털처럼 보이지 않게 옅게
     this.mat.uniforms.uBright.value = this.bright;
     this.mat.uniforms.uTime.value = t;
     this.mat.uniforms.uHurt.value = st.hurt || 0;
