@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>별을 잇는 밤</title>
+<meta name="claude:search" content="별을 잇는 밤 프로토타입. 밤하늘의 별자리를 그어 빛의 신수를 불러내 새벽까지 어둠의 악귀를 막는 3D 웹 게임 (three.js).">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Noto+Sans+KR:wght@300;400;500&display=swap" rel="stylesheet">
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/" } }</script>
+<style>
+  :root { --ink: rgba(236, 232, 222, 0.92); --dim: rgba(236, 232, 222, 0.5); --gold: rgba(255, 222, 170, 0.95); }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; color: var(--ink); font-family: 'Noto Sans KR', system-ui, sans-serif; user-select: none; -webkit-user-select: none; }
+  canvas#c { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; display: block; }
+  #ov { position: fixed; inset: 0; pointer-events: none; }
+  .serif { font-family: 'Gowun Batang', serif; }
+  #fade { position: fixed; inset: 0; background: #000; pointer-events: none; opacity: 1; transition: opacity .4s; }
+  #title { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; background: radial-gradient(ellipse at 50% 60%, #0b1020 0%, #000 70%); transition: opacity 1.2s; z-index: 10; }
+  #title.hide { opacity: 0; pointer-events: none; }
+  #title h1 { font-family: 'Gowun Batang', serif; font-weight: 400; font-size: clamp(34px, 6vw, 64px); letter-spacing: .18em; margin: 0; color: var(--ink); text-shadow: 0 0 30px rgba(180, 200, 255, .25); }
+  #title p { margin: 0; color: var(--dim); font-size: 14px; letter-spacing: .08em; text-align: center; line-height: 1.9; }
+  #start { background: none; border: 1px solid rgba(255, 255, 255, .25); color: var(--ink); padding: 12px 34px; font: inherit; letter-spacing: .3em; border-radius: 40px; cursor: pointer; transition: all .3s; }
+  #start:hover { border-color: rgba(255, 230, 190, .7); box-shadow: 0 0 24px rgba(255, 220, 160, .2); }
+  #titleText { position: fixed; left: 0; right: 0; top: 22%; text-align: center; font-family: 'Gowun Batang', serif; font-size: clamp(30px, 5vw, 54px); letter-spacing: .22em; opacity: 0; transition: opacity 2s; pointer-events: none; text-shadow: 0 0 24px rgba(0, 0, 0, .9); }
+  #titleText.show { opacity: .9; } #titleText.gone { opacity: 0; transition: opacity 2.5s; }
+  #hint { position: fixed; left: 50%; bottom: 13%; transform: translateX(-50%); font-family: 'Gowun Batang', serif; font-size: 17px; letter-spacing: .06em; color: var(--ink); opacity: 0; transition: opacity 1.2s; pointer-events: none; text-shadow: 0 0 12px #000, 0 0 3px #000; text-align: center; white-space: nowrap; }
+  #hint.show { opacity: .85; }
+  #label { position: fixed; left: 0; top: 0; padding: 5px 11px; font-size: 13px; letter-spacing: .04em; color: var(--gold); background: rgba(5, 8, 16, .55); border-radius: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; white-space: nowrap; backdrop-filter: blur(4px); }
+  #label.show { opacity: 1; } #label.dim { color: var(--dim); }
+  #banner { position: fixed; left: 0; right: 0; top: 14%; text-align: center; font-family: 'Gowun Batang', serif; font-size: 24px; letter-spacing: .22em; opacity: 0; transition: opacity .9s; pointer-events: none; text-shadow: 0 0 18px #000, 0 0 4px #000; }
+  #banner.show { opacity: .88; } #banner.boss { color: #e8b0a8; font-size: 30px; }
+  #clock { position: fixed; left: 50%; top: max(14px, env(safe-area-inset-top)); transform: translateX(-50%); font-family: 'Gowun Batang', serif; font-size: 15px; letter-spacing: .14em; color: var(--dim); pointer-events: none; text-shadow: 0 0 8px #000; opacity: 0; transition: opacity 1s; }
+  #clock.show { opacity: .8; }
+  #hud { position: fixed; right: max(18px, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom)); display: flex; gap: 12px; align-items: center; }
+  .btn { width: 52px; height: 52px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .18); background: rgba(6, 9, 18, .45); color: var(--ink); display: grid; place-items: center; cursor: pointer; position: relative; backdrop-filter: blur(4px); transition: border-color .3s, opacity .3s; }
+  .btn:hover { border-color: rgba(255, 230, 190, .55); }
+  .btn.off { opacity: .35; }
+  .btn svg { width: 26px; height: 26px; stroke: currentColor; fill: none; stroke-width: 1.3; }
+  .btn b { position: absolute; right: -2px; top: -2px; font-size: 11px; font-weight: 500; background: rgba(255, 222, 170, .9); color: #111; border-radius: 9px; min-width: 18px; height: 18px; display: grid; place-items: center; }
+  #shards { position: fixed; left: 50%; bottom: max(26px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; gap: 8px; pointer-events: none; }
+  #shards i { width: 7px; height: 7px; border-radius: 50%; background: #f4f6ff; box-shadow: 0 0 10px 3px rgba(210, 225, 255, .7); }
+  #shards i.r { background: #ffb4a0; box-shadow: 0 0 10px 3px rgba(255, 120, 90, .7); }
+  #hill { position: fixed; left: 50%; bottom: max(10px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(220px, 40vw); height: 2px; background: rgba(255, 255, 255, .08); border-radius: 2px; pointer-events: none; opacity: 0; transition: opacity 1s; }
+  #hill.show { opacity: 1; }
+  #hill i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, rgba(255, 214, 160, .2), rgba(255, 230, 190, .95), rgba(255, 214, 160, .2)); box-shadow: 0 0 8px rgba(255, 220, 170, .7); border-radius: 2px; margin: 0 auto; transition: width .5s; }
+  #hurt { position: fixed; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at 50% 50%, transparent 45%, rgba(70, 0, 0, .7)); }
+  #compass { position: fixed; left: max(18px, env(safe-area-inset-left)); bottom: max(18px, env(safe-area-inset-bottom)); }
+  #compass svg { transition: transform .1s; }
+  .edge { position: fixed; top: 0; bottom: 0; width: 18vw; pointer-events: none; opacity: 0; transition: opacity .4s; }
+  #dl { left: 0; background: linear-gradient(90deg, rgba(120, 10, 10, .55), transparent); }
+  #dr { right: 0; background: linear-gradient(270deg, rgba(120, 10, 10, .55), transparent); }
+  #el, #er { opacity: 0; }
+  #el { left: 0; } #er { right: 0; }
+  #el.white, #er.white { animation: pulse .9s; } #el.red, #er.red { animation: pulse .9s; }
+  #el.white { background: linear-gradient(90deg, rgba(220, 230, 255, .35), transparent); } #er.white { background: linear-gradient(270deg, rgba(220, 230, 255, .35), transparent); }
+  #el.red { background: linear-gradient(90deg, rgba(255, 90, 70, .4), transparent); } #er.red { background: linear-gradient(270deg, rgba(255, 90, 70, .4), transparent); }
+  @keyframes pulse { 0% { opacity: 0 } 30% { opacity: 1 } 100% { opacity: 0 } }
+  #relic, #result { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; background: rgba(0, 0, 0, .55); opacity: 0; pointer-events: none; transition: opacity .6s; z-index: 5; }
+  #relic.show, #result.show { opacity: 1; pointer-events: auto; }
+  #relic h3, #result h2 { font-family: 'Gowun Batang', serif; font-weight: 400; letter-spacing: .2em; margin: 0; font-size: 22px; }
+  #result h2 { font-size: clamp(26px, 4vw, 40px); }
+  .cards { display: flex; gap: 22px; flex-wrap: wrap; justify-content: center; padding: 0 16px; perspective: 1200px; }
+  .card { position: relative; width: 214px; aspect-ratio: 2 / 3; padding: 12px 12px 14px; border-radius: 14px; border: 1px solid rgba(232, 200, 140, .55);
+    background: radial-gradient(120% 80% at 50% 0%, #1b2340 0%, #0b0f1d 55%, #06070d 100%); color: var(--ink); font: inherit; display: flex; flex-direction: column; align-items: center; gap: 10px;
+    text-align: center; cursor: pointer; overflow: hidden; box-shadow: 0 18px 50px rgba(0, 0, 0, .6), inset 0 0 0 4px #0a0d18, inset 0 0 0 5px rgba(232, 200, 140, .28), inset 0 0 40px rgba(120, 140, 220, .08);
+    transition: transform .35s cubic-bezier(.2, .8, .2, 1), box-shadow .35s, border-color .35s; animation: cardIn .7s cubic-bezier(.2, .8, .2, 1) both; animation-delay: var(--d); }
+  @keyframes cardIn { from { opacity: 0; transform: translateY(40px) rotateY(-70deg) scale(.9); } to { opacity: 1; transform: none; } }
+  .card::after { content: ''; position: absolute; inset: -40%; background: linear-gradient(115deg, transparent 42%, rgba(255, 240, 210, .16) 50%, transparent 58%); transform: translateX(-60%); transition: transform .9s; pointer-events: none; }
+  .card:hover::after { transform: translateX(60%); }
+  .card:hover { transform: translateY(-10px) scale(1.03); border-color: rgba(255, 225, 170, .95); box-shadow: 0 26px 60px rgba(0, 0, 0, .7), 0 0 46px rgba(255, 215, 150, .25), inset 0 0 0 4px #0a0d18, inset 0 0 0 5px rgba(255, 225, 170, .55); }
+  .card .art { width: 100%; flex: 0 0 52%; border-radius: 8px; overflow: hidden; border: 1px solid rgba(232, 200, 140, .45); box-shadow: 0 0 0 3px rgba(0, 0, 0, .5), 0 8px 22px rgba(0, 0, 0, .55); }
+  .card .art canvas { width: 100%; height: 100%; display: block; object-fit: cover; }
+  .card .ttl { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
+  .card .ttl i { width: 6px; height: 6px; transform: rotate(45deg); background: var(--gold); opacity: .75; box-shadow: 0 0 8px rgba(255, 215, 150, .8); }
+  .card b { font-family: 'Gowun Batang', serif; font-weight: 700; font-size: 18px; color: var(--gold); letter-spacing: .04em; text-shadow: 0 0 14px rgba(255, 210, 140, .35); }
+  .card span { font-size: 13px; color: var(--dim); line-height: 1.65; padding: 0 6px; word-break: keep-all; }
+  .card em { position: absolute; bottom: 10px; font-style: normal; font-family: 'Gowun Batang', serif; font-size: 12px; color: rgba(232, 200, 140, .55); letter-spacing: .3em; }
+  #result canvas { width: min(460px, 88vw); height: min(300px, 50vh); border-radius: 12px; border: 1px solid rgba(255, 255, 255, .1); }
+  .stats { display: flex; gap: 34px; }
+  .stats div { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .stats b { font-family: 'Gowun Batang', serif; font-size: 22px; font-weight: 400; }
+  .stats span { font-size: 12px; color: var(--dim); }
+  #again { background: none; border: 1px solid rgba(255, 255, 255, .25); color: var(--ink); padding: 10px 30px; font: inherit; letter-spacing: .2em; border-radius: 30px; cursor: pointer; }
+  #skip { position: fixed; right: 20px; top: 18px; background: none; border: none; color: var(--dim); font: inherit; font-size: 13px; letter-spacing: .1em; cursor: pointer; opacity: 0; pointer-events: none; transition: opacity .6s; }
+  #skip.show { opacity: .7; pointer-events: auto; }
+  @media (max-width: 600px) { #hint { font-size: 14px; white-space: normal; width: 86vw; } .cards { gap: 10px; } .card { width: 30vw; min-width: 104px; padding: 7px 7px 10px; gap: 6px; aspect-ratio: auto; } .card .art { flex: 0 0 auto; height: 26vw; } .card em { display: none; } .card b { font-size: 14px; } .card span { font-size: 11px; line-height: 1.45; } .card .ttl i { display: none; } .stats { gap: 18px; } }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<canvas id="ov"></canvas>
+<div class="edge" id="dl"></div><div class="edge" id="dr"></div>
+<div class="edge" id="el"></div><div class="edge" id="er"></div>
+<div id="titleText">별을 잇는 밤</div>
+<div id="hint"></div>
+<div id="label"></div>
+<div id="banner"></div>
+<div id="clock">21:00</div>
+<div id="shards"></div>
+<div id="hill" title="언덕의 빛"><i></i></div>
+<div id="hurt"></div>
+<button class="btn" id="compass" title="북쪽 보기"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 4.5 14 12h-4z" fill="rgba(255,222,170,.8)" stroke="none"/><path d="M12 19.5 10 12h4z"/></svg></button>
+<div id="hud">
+  <button class="btn" id="shake" title="은하수 흔들기 · 떠 있는 6·5등성을 다시 굴려요"><svg viewBox="0 0 24 24"><path d="M3 14c3-4 6 2 9-2s6 2 9-2"/><path d="M3 10c3-4 6 2 9-2s6 2 9-2" opacity=".5"/><circle cx="7" cy="17" r=".8"/><circle cx="16" cy="18" r=".6"/></svg><b>1</b></button>
+</div>
+<div id="fade"></div>
+<div id="relic"><h3>하늘이 선물을 내려요</h3><div class="cards"></div></div>
+<div id="result"><h2></h2><canvas></canvas><div class="stats"></div><button id="again">다시 밤으로</button></div>
+<button id="skip">건너뛰기 ›</button>
+<div id="title">
+  <h1>별을 잇는 밤</h1>
+  <p>별자리를 그어 빛의 신수를 깨우고<br>새벽까지 언덕을 지켜 주세요</p>
+  <button id="start">밤 시작하기</button>
+  <p id="record" style="font-size:12px;opacity:.6"></p>
+  <p style="font-size:12px;opacity:.7">소리를 켜고 하면 더 좋아요 · 드래그로 하늘 둘러보기 · 휠로 확대</p>
+</div>
+<div id="err" style="position:fixed;left:12px;top:12px;max-width:70vw;font-size:12px;color:#f3b9a8;background:rgba(0,0,0,.7);padding:8px 10px;border-radius:8px;display:none;z-index:20;white-space:pre-wrap"></div>
+<script>
+  // 화면에 오류를 보여 주는 작은 창 (문제가 생기면 이 글을 그대로 알려 주세요)
+  function showErr(m) { var e = document.getElementById('err'); e.style.display = 'block'; e.textContent = (e.textContent ? e.textContent + '\n' : '') + '오류: ' + m; }
+  addEventListener('error', function (ev) { showErr((ev.message || ev.type) + (ev.filename ? ' (' + ev.filename.split('/').pop() + ':' + ev.lineno + ')' : '')); });
+  var ce = console.error; console.error = function () { try { var m = Array.prototype.join.call(arguments, ' '); if (/Shader|WebGL/.test(m)) showErr(m.slice(0, 300)); } catch (x) {} return ce.apply(console, arguments); };
+  addEventListener('unhandledrejection', function (ev) { showErr(String(ev.reason && ev.reason.message || ev.reason)); });
+  (function () { var c = document.createElement('canvas'); if (!c.getContext('webgl2')) showErr('이 브라우저에서 WebGL2를 쓸 수 없어요. 크롬이나 사파리 최신 버전에서 열어 주세요.'); })();
+</script>
+<script type="module" src="./js/game.js"></script>
+</body>
+</html>

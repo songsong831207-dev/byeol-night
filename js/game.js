@@ -1,0 +1,976 @@
+// 별을 잇는 밤 — 게임 본체
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { STARS, CONSTELLATIONS, COMBOS, GRADES, lightOf as baseLight, RELICS } from './data.js';
+import { clamp, lerp, rand, pick, terrainH, bvColor } from './util.js';
+import { Sky, SKY_R } from './sky.js';
+import { World } from './world.js';
+import { BeastBody } from './beasts.js';
+import { DemonSystem, DEMON_TYPES } from './demons.js';
+import { FX } from './fx.js';
+import { drawRelicArt } from './cards.js';
+import { Audio } from './audio.js';
+
+const $ = (id) => document.getElementById(id);
+const isMobile = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600;
+const Q = { high: !isMobile && !/[?&]low/.test(location.search) };
+const lightOf = (g) => (g === 0 ? 300 : baseLight(g));
+const GRADE_VIS = { 0: 2.6, 1: 1.75, 2: 1.2, 3: 0.78, 4: 0.5, 5: 0.3, 6: 0.17 };
+
+// ---------- 렌더러
+const canvas = $('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+const PR = Math.min(devicePixelRatio || 1, Q.high ? 2 : 1.5);
+renderer.setPixelRatio(PR);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.3, 14000);
+camera.rotation.order = 'YXZ';
+const EYE = new THREE.Vector3(0.6, terrainH(0.6, 1.2) + 1.35, 1.2);
+camera.position.copy(EYE);
+
+const sky = new Sky(scene);
+const world = new World(scene, Q);
+const demons = new DemonSystem(scene, Q);
+const fx = new FX(scene, Q.high ? 14000 : 7000);
+const audio = new Audio();
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.8, 0.55, 0.2);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+// 신수용 빛 (셰이더 재컴파일을 막으려고 미리 만들어 둠)
+const beastLights = [];
+for (let i = 0; i < (Q.high ? 8 : 0); i++) { const l = new THREE.PointLight(0xc8d8ff, 0, 30, 1.6); scene.add(l); beastLights.push(l); }
+
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h); composer.setSize(w, h);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+  bloom.resolution.set(w, h);
+}
+addEventListener('resize', resize); resize();
+
+// ---------- 시점
+const view = { yaw: 0, pitch: -0.12, fov: 62, tYaw: null };
+const DEFAULT_PITCH = 0.16;
+function applyView() {
+  view.pitch = clamp(view.pitch, -0.35, 1.45);
+  camera.rotation.set(view.pitch, view.yaw, 0);
+  camera.fov = view.fov; camera.updateProjectionMatrix();
+}
+
+// ---------- 별 상태
+const conById = Object.fromEntries(CONSTELLATIONS.map((c) => [c.id, c]));
+const S = {}; // 게임 별 상태
+for (const id of Object.keys(STARS)) {
+  const c = CONSTELLATIONS.find((k) => k.stars.includes(id));
+  S[id] = { id, con: c.id, risen: false, grade: 6, vis: 0, target: 0, rise: -1, sleeping: false, eaten: false, color: bvColor(STARS[id].bv) };
+}
+for (const c of CONSTELLATIONS) {
+  c.lineObj = sky.makeConstellationLines(c);
+  c.guide = 0; c.active = null;
+}
+const POLARIS_W = () => sky.eqToWorld(STARS.Polaris.ra, STARS.Polaris.dec);
+
+// ---------- 게임 상태
+const G = {
+  state: 'title', t: 0, ot: 0, wave: -1, beasts: [], shards: 0, red: 0, shakes: 1, shakesPer: 1, relics: {}, kills: 0, maxLight: 0,
+  queue: [], nextRise: 0, nextMeteor: 30, meteor: null, spawns: [], lordDead: false, summoned: new Set(), firstSummon: false, supernova: false,
+  paused: false, ending: 0, flash: 0, combos: {}, lastHint: 0, hill: 100, hillHit: 0,
+};
+
+function rollGrade(star) {
+  if (G.supernova) { G.supernova = false; return 0; }
+  let r = Math.random(), acc = 0, g = 6;
+  for (const x of GRADES) { acc += x.p; if (r < acc) { g = x.g; break; } }
+  if (G.relics.clear && g === 6) g = 5;
+  if (G.relics.polaris && star) {
+    const a = sky.eqToWorld(STARS[star].ra, STARS[star].dec).angleTo(POLARIS_W());
+    if (a < 0.55 && g > 4) g = 4;
+  }
+  return g;
+}
+function startRise(id, grade, dur = 1) {
+  const s = S[id];
+  s.risen = true; s.grade = grade; s.rise = 0; s.riseDur = dur; s.target = GRADE_VIS[grade]; s.eaten = false;
+}
+function buildQueue() {
+  const p = POLARIS_W();
+  const ids = Object.keys(S).filter((id) => id !== 'Polaris');
+  const key = Object.fromEntries(ids.map((id) => {
+    const w = sky.eqToWorld(STARS[id].ra, STARS[id].dec);
+    const below = w.y < 0.02 ? 10 : 0; // 지평선 아래 별은 맨 뒤로
+    return [id, w.angleTo(p) + Math.random() * 0.55 + below];
+  }));
+  ids.sort((a, b) => key[a] - key[b]);
+  // 오프닝 20개 안에 작은곰자리 별을 모두 넣음
+  const umi = ids.filter((id) => S[id].con === 'UMi');
+  const rest = ids.filter((id) => S[id].con !== 'UMi');
+  G.queue = umi.concat(rest);
+}
+
+// ---------- 화면 좌표
+const tmpV = new THREE.Vector3();
+const scr = {}; // id → {x,y,on}
+function starWorld(id, out = new THREE.Vector3()) { return out.copy(STARS[id].local).applyMatrix4(sky.celestial.matrix); }
+function project(v) {
+  tmpV.copy(v).project(camera);
+  return { x: (tmpV.x * 0.5 + 0.5) * innerWidth, y: (-tmpV.y * 0.5 + 0.5) * innerHeight, on: tmpV.z < 1 && tmpV.z > -1 };
+}
+function updateScreen() {
+  for (const id in S) scr[id] = project(starWorld(id));
+}
+function segDist(px, py, a, b) {
+  const dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy || 1;
+  const t = clamp(((px - a.x) * dx + (py - a.y) * dy) / L, 0, 1);
+  return Math.hypot(px - (a.x + dx * t), py - (a.y + dy * t));
+}
+function conDist(c, x, y) {
+  let d = Infinity;
+  for (const [a, b] of c.lines) { const A = scr[a], B = scr[b]; if (!A.on || !B.on) continue; d = Math.min(d, segDist(x, y, A, B)); }
+  for (const id of c.stars) { const A = scr[id]; if (A.on) d = Math.min(d, Math.hypot(x - A.x, y - A.y)); }
+  return d;
+}
+function available(id) { const s = S[id]; return s.risen && !s.sleeping && !s.eaten && s.rise < 0; }
+function conInfo(c) {
+  const up = c.stars.filter(available).length;
+  const need = Math.ceil(c.stars.length / 2);
+  let sum = 0;
+  const shard = G.shards > 0;
+  const grades = c.stars.map((id) => (available(id) ? S[id].grade : 6));
+  for (let g of grades) { if (shard) g = Math.max(1, g - 1); sum += lightOf(g); }
+  if (G.red > 0) { const worst = Math.max(...grades); sum += lightOf(1) - lightOf(shard ? Math.max(1, worst - 1) : worst); }
+  return { up, need, ok: up >= need && !c.active, sum: Math.round(sum), busy: !!c.active };
+}
+
+// ---------- 소환
+function summon(c, viaStroke = true) {
+  const info = conInfo(c);
+  if (!info.ok) return false;
+  // 별 확정
+  let grades = c.stars.map((id) => {
+    const s = S[id];
+    if (!available(id)) { s.risen = true; s.grade = 6; s.rise = -1; }
+    return s.grade;
+  });
+  if (G.shards > 0) { grades = grades.map((g) => (g === 0 ? 0 : Math.max(1, g - 1))); G.shards--; }
+  if (G.red > 0) { let wi = 0; grades.forEach((g, i) => { if (g > grades[wi]) wi = i; }); grades[wi] = 1; G.red--; }
+  const starStates = {};
+  c.stars.forEach((id, i) => { const s = S[id]; s.grade = grades[i]; s.sleeping = true; s.target = GRADE_VIS[s.grade]; starStates[id] = { grade: s.grade, color: s.color }; });
+  const light = grades.reduce((a, g) => a + lightOf(g), 0);
+  const power = light * (1 + c.stars.length * 0.05);
+  G.maxLight = Math.max(G.maxLight, Math.round(light));
+  G.summoned.add(c.id);
+  // 내려앉을 자리: 별자리가 있는 하늘 방향의 언덕 아래
+  const cen = c.stars.reduce((a, id) => a.add(starWorld(id).sub(camera.position).normalize()), new THREE.Vector3()).normalize();
+  let az = Math.atan2(cen.x, -cen.z);
+  const R = rand(62, 82);
+  let lx = Math.sin(az) * R, lz = -Math.cos(az) * R;
+  // 다른 신수와 겹치지 않게
+  for (let k = 0; k < 8; k++) {
+    if (!G.beasts.some((b) => Math.hypot(b.x - lx, b.z - lz) < 9)) break;
+    az += 0.18; lx = Math.sin(az) * R; lz = -Math.cos(az) * R;
+  }
+  // 8마리 상한
+  const living = G.beasts.filter((b) => b.alive);
+  if (living.length >= 8) { const weak = living.reduce((a, b) => (a.power < b.power ? a : b)); dismiss(weak, true); }
+  const freeLight = beastLights.find((l) => !G.beasts.some((b) => !b.removed && b.body.light === l)) || null;
+  const body = new BeastBody(scene, c, starStates, light, Q, freeLight);
+  body.setPx(PR);
+  const maxHp = (70 + power * 2.3) * c.hp;
+  const b = {
+    con: c, body, light, power, x: lx, z: lz, y: terrainH(lx, lz), home: new THREE.Vector3(lx, 0, lz), yaw: Math.atan2(lz, -lx) + Math.PI,
+    hp: maxHp, maxHp, alive: true, born: 0, cd: 0.5, abil: 2, atkT: 0, move: 0, hurt: 0, target: null, charge: 0, dissolve: 0, removed: false,
+  };
+  b.yaw = Math.atan2(lz, lx); // 바깥(전장)을 바라봄
+  c.active = b;
+  G.beasts.push(b);
+  // 연출: 선이 금빛으로 감기고 → 별빛이 실처럼 모여 → 땅으로 흘러내림
+  c.reveal = 0; c.lineObj.material.uniforms.uReveal.value = 0;
+  const cp = camera.position.clone().addScaledVector(cen, 2600);
+  const land = new THREE.Vector3(lx, terrainH(lx, lz) + 2, lz);
+  const top = land.clone().add(new THREE.Vector3(0, 320, 0)).lerp(cp, 0.12);
+  c.stars.forEach((id, i) => {
+    const sp = camera.position.clone().addScaledVector(starWorld(id).sub(camera.position).normalize(), 2600);
+    const n = 10 + Math.min(30, lightOf(S[id].grade) * 0.4);
+    for (let k = 0; k < n; k++) {
+      fx.path({ p0: sp, p1: sp.clone().lerp(cp, 0.85), p2: top, p3: land.clone().add(new THREE.Vector3(rand(-1, 1), 0, rand(-1, 1))), life: 2.0 + rand(0, 0.5), delay: 0.45 + i * 0.03 + k * 0.025, s: 0.35 + lightOf(S[id].grade) * 0.003, min: 1.6 + Math.min(2.5, lightOf(S[id].grade) * 0.03), c: [1, 0.86, 0.6], jitter: 0.4 });
+    }
+  });
+  const beamN = Math.min(260, 60 + light * 0.6);
+  for (let k = 0; k < beamN; k++) fx.path({ p0: cp, p1: cp.clone().lerp(top, 0.5), p2: top, p3: land, life: 1.4, delay: 1.0 + (k / beamN) * 1.4, s: 0.6 + (light > 200 ? 0.6 : 0), min: light > 200 ? 3.5 : 2.2, c: [0.9, 0.85, 0.75], jitter: 0.8 });
+  b.landAt = 2.6;
+  audio.chord(light);
+  if (light >= 200) G.flash = 1.6;
+  hideHint();
+  if (!G.firstSummon) { G.firstSummon = true; startWaves(); setTimeout(() => showHint('어두운 별이 많으면 오른쪽 아래 은하수 흔들기로 다시 굴려 보세요', 5), 9000); }
+  return true;
+}
+function dismiss(b, toSky) {
+  if (!b.alive) return;
+  b.alive = false; b.dissolveT = 0;
+  const c = b.con;
+  c.active = null;
+  // 별이 깨어나며 밝기를 다시 굴림 = 새 뽑기
+  setTimeout(() => {
+    for (const id of c.stars) { const s = S[id]; if (s.eaten) continue; s.sleeping = false; startRise(id, rollGrade(id), 1.1); }
+  }, toSky ? 1200 : 900);
+  fx.burst(b.x, b.y + 3, b.z, 60, [0.8, 0.85, 1], 7, 0.25, 1.4);
+}
+
+// ---------- 웨이브
+const DAWN_T = 330;
+const WAVES = [
+  { at: 4, dur: 40, dirs: 1, list: { crawler: 8, wolf: 2 } },
+  { at: 50, dur: 42, dirs: 2, list: { crawler: 12, wolf: 5 } },
+  { at: 102, dur: 45, dirs: 2, list: { crawler: 14, wolf: 6, wraith: 3 }, boss: { type: 'giant', at: 36 } },
+  { at: 168, dur: 50, dirs: 3, list: { crawler: 18, wolf: 9, wraith: 4, bat: 6 } },
+  { at: 230, dur: 50, dirs: 4, list: { crawler: 24, wolf: 12, wraith: 6, bat: 8 } },
+  { at: 290, dur: 30, dirs: 4, list: { crawler: 10, wraith: 2, bat: 3 }, boss: { type: 'lord', at: 0 }, final: true },
+];
+const WAVE_KO = ['첫 번째 어둠', '두 번째 어둠', '세 번째 어둠', '네 번째 어둠', '다섯 번째 어둠', '밤의 군주'];
+function startWaves() { G.t = 0; G.wave = -1; G.state = 'play'; }
+function beginWave(i) {
+  G.wave = i;
+  const W = WAVES[i];
+  G.shakes = G.shakesPer;
+  const base = i === 0 ? 0 : Math.random() * Math.PI * 2;
+  const dirs = [];
+  for (let k = 0; k < W.dirs; k++) dirs.push(base + (k * Math.PI * 2) / W.dirs + rand(-0.3, 0.3));
+  if (i === 0) {
+    // 첫 웨이브는 첫 신수가 서 있는 쪽에서
+    const b = G.beasts[0];
+    dirs[0] = b ? Math.atan2(b.x, -b.z) : 0;
+  }
+  G.dirs = dirs;
+  for (const [type, n] of Object.entries(W.list)) {
+    for (let k = 0; k < n; k++) G.spawns.push({ at: W.at + (k / n) * W.dur * 0.85 + rand(0, 3), type, dir: pick(dirs) });
+  }
+  if (W.boss) G.spawns.push({ at: W.at + W.boss.at, type: W.boss.type, dir: dirs[0] });
+  G.spawns.sort((a, b) => a.at - b.at);
+  banner(WAVE_KO[i]);
+  if (i === 5) G.lordWave = true;
+  updateHud();
+}
+function spawnDemon(type, az) {
+  const r = type === 'lord' ? 175 : rand(230, 260), a = az + rand(-0.22, 0.22);
+  const d = demons.spawn(type, Math.sin(a) * r, -Math.cos(a) * r);
+  if (DEMON_TYPES[type].boss) banner(DEMON_TYPES[type].ko, true);
+  return d;
+}
+
+// ---------- 유물
+function offerRelic(next) {
+  G.paused = true;
+  const pool = RELICS.filter((r) => r.id === 'wave' || r.id === 'supernova' || !G.relics[r.id]);
+  const picks = [];
+  while (picks.length < 3 && pool.length) picks.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+  const el = $('relic');
+  const NUM = ['Ⅰ', 'Ⅱ', 'Ⅲ'];
+  el.querySelector('.cards').innerHTML = picks.map((r, i) => `<button class="card" data-i="${i}" style="--d:${i * 0.12}s"><div class="art"><canvas></canvas></div><div class="ttl"><i></i><b>${r.ko}</b><i></i></div><span>${r.text}</span><em>${NUM[i]}</em></button>`).join('');
+  el.querySelectorAll('.card canvas').forEach((cv, i) => { try { drawRelicArt(cv, picks[i].id); } catch (e) { /* 그림 실패해도 카드는 보임 */ } });
+  el.classList.add('show');
+  let done = false;
+  G.pickRelic = (i) => {
+    if (done) return; done = true;
+    const r = picks[i];
+    G.relics[r.id] = (G.relics[r.id] || 0) + 1;
+    if (r.id === 'wave') G.shakesPer++;
+    if (r.id === 'supernova') G.supernova = true;
+    el.classList.remove('show');
+    G.paused = false; G.pickRelic = null;
+    audio.sparkle();
+    banner(r.ko, false, 2);
+    next();
+  };
+  el.querySelectorAll('.card').forEach((btn) => btn.addEventListener('click', () => G.pickRelic && G.pickRelic(+btn.dataset.i), { once: true }));
+}
+
+// ---------- 유성
+function spawnMeteor() {
+  const az = rand(0, Math.PI * 2), alt = rand(0.5, 1.1);
+  const head = new THREE.Vector3(Math.sin(az) * Math.cos(alt), Math.sin(alt), -Math.cos(az) * Math.cos(alt));
+  const dir = new THREE.Vector3(rand(-1, 1), rand(-0.8, -0.2), rand(-1, 1));
+  dir.addScaledVector(head, -dir.dot(head)).normalize();
+  G.meteor = { head, vel: dir, len: 0.09, t: 0, dur: 2.0, red: Math.random() < 0.12, alpha: 0, caught: false };
+  audio.whoosh(G.meteor.red);
+  if (!G.meteorHinted) { G.meteorHinted = true; showHint(G.meteor.red ? '붉은 유성을 눌러 잡으면 가장 어두운 별이 1등성이 돼요' : '유성을 눌러 잡으면 다음 소환의 별이 한 등급씩 밝아져요', 5); }
+  edgeFlash(head, G.meteor.red ? 'red' : 'white');
+}
+function meteorScreen() { const m = G.meteor; if (!m) return null; return project(camera.position.clone().addScaledVector(m.head, SKY_R * 0.8)); }
+
+// ---------- 입력
+const ptrs = new Map();
+let drag = null; let hoverCon = null; let stroke = [];
+const ov = $('ov'); const octx = ov.getContext('2d');
+function resizeOv() { ov.width = innerWidth * PR; ov.height = innerHeight * PR; ov.style.width = innerWidth + 'px'; ov.style.height = innerHeight + 'px'; }
+addEventListener('resize', resizeOv); resizeOv();
+
+canvas.addEventListener('pointerdown', (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; drag = { mode: 'pinch', d0: Math.hypot(a.x - b.x, a.y - b.y), fov0: view.fov }; stroke = []; return; }
+  if (G.state === 'title' || G.ending) return;
+  const ms = meteorScreen();
+  if (ms && ms.on && Math.hypot(ms.x - e.clientX, ms.y - e.clientY) < 60 && !G.meteor.caught) { catchMeteor(); return; }
+  updateScreen();
+  let near = Infinity;
+  if (G.state === 'play' || G.state === 'opening') for (const c of CONSTELLATIONS) near = Math.min(near, conDist(c, e.clientX, e.clientY));
+  if (near < 46 && (G.state === 'play' || (G.state === 'opening' && G.ot > 17))) { drag = { mode: 'stroke' }; stroke = [{ x: e.clientX, y: e.clientY }]; }
+  else drag = { mode: 'look', x: e.clientX, y: e.clientY, yaw: view.yaw, pitch: view.pitch };
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (drag && drag.mode === 'pinch' && ptrs.size === 2) { const [a, b] = [...ptrs.values()]; view.fov = clamp(drag.fov0 * drag.d0 / Math.max(10, Math.hypot(a.x - b.x, a.y - b.y)), 28, 80); return; }
+  if (drag && drag.mode === 'look') {
+    const k = (view.fov / 62) * 0.0042;
+    view.yaw = drag.yaw + (e.clientX - drag.x) * k; view.pitch = drag.pitch + (e.clientY - drag.y) * k; view.tYaw = null;
+  } else if (drag && drag.mode === 'stroke') {
+    stroke.push({ x: e.clientX, y: e.clientY });
+  } else if (!drag && e.pointerType === 'mouse') {
+    G.mouse = { x: e.clientX, y: e.clientY };
+  }
+});
+function endPtr(e) {
+  ptrs.delete(e.pointerId);
+  if (drag && drag.mode === 'stroke') finishStroke();
+  if (ptrs.size === 0) drag = null;
+}
+canvas.addEventListener('pointerup', endPtr);
+canvas.addEventListener('pointercancel', endPtr);
+canvas.addEventListener('wheel', (e) => { e.preventDefault(); view.fov = clamp(view.fov * (1 + e.deltaY * 0.0011), 28, 80); }, { passive: false });
+
+function matchStroke(pts) {
+  if (pts.length < 2) return null;
+  let len = 0; for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+  if (len < 25) return null;
+  // 고르게 다시 뽑기
+  const samp = []; const step = Math.max(6, len / 60); let acc = 0;
+  samp.push(pts[0]);
+  for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y); acc += d; if (acc >= step) { samp.push(pts[i]); acc = 0; } }
+  updateScreen();
+  let best = null, bs = 0;
+  for (const c of CONSTELLATIONS) {
+    const on = c.stars.filter((id) => scr[id].on);
+    if (on.length < 1) continue;
+    const xs = on.map((id) => scr[id].x), ys = on.map((id) => scr[id].y);
+    const span = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+    const D = clamp(span * 0.16, 38, 90);
+    let inn = 0; for (const p of samp) if (conDist(c, p.x, p.y) < D) inn++;
+    const frac = inn / samp.length;
+    let cov = 0; for (const id of on) if (samp.some((p) => Math.hypot(p.x - scr[id].x, p.y - scr[id].y) < D * 1.3)) cov++;
+    const covF = cov / on.length;
+    const score = frac * 0.65 + covF * 0.35;
+    if (frac > 0.5 && score > bs) { bs = score; best = c; }
+  }
+  return best;
+}
+function finishStroke() {
+  const c = matchStroke(stroke);
+  stroke.fade = 1;
+  G.lastStroke = { pts: stroke, t: 0, ok: false };
+  if (c) {
+    const info = conInfo(c);
+    if (info.ok) { summon(c); G.lastStroke.ok = true; }
+    else { banner(info.busy ? `${c.ko}의 신수가 아직 싸우는 중` : `${c.ko} · 별이 절반 넘게 떠야 해요`, false, 1.6); }
+  }
+  stroke = [];
+}
+function catchMeteor() {
+  const m = G.meteor; m.caught = true;
+  if (m.red) G.red++; else G.shards++;
+  const p = camera.position.clone().addScaledVector(m.head, 300);
+  audio.sparkle();
+  for (let i = 0; i < 40; i++) fx.spawn({ x: p.x, y: p.y, z: p.z, vx: rand(-12, 12), vy: rand(-12, 12), vz: rand(-12, 12), s: 1.2, min: 2, life: 0.9, c: m.red ? [1, 0.4, 0.3] : [0.9, 0.95, 1] });
+  updateHud();
+}
+
+// ---------- UI
+$('compass').addEventListener('click', () => { view.tYaw = 0; view.tPitch = DEFAULT_PITCH; });
+$('shake').addEventListener('click', () => {
+  if (G.shakes <= 0 || G.state !== 'play') return;
+  G.shakes--;
+  let n = 0;
+  for (const id in S) { const s = S[id]; if (available(id) && (s.grade >= 5)) { startRise(id, rollGrade(id), 0.9 + Math.random() * 0.5); n++; } }
+  audio.sparkle();
+  sky.flash = Math.max(sky.flash, 0.25);
+  updateHud();
+});
+function updateHud() {
+  $('shake').querySelector('b').textContent = G.shakes;
+  $('shake').classList.toggle('off', G.shakes <= 0);
+  $('shards').innerHTML = '<i></i>'.repeat(G.shards) + '<i class="r"></i>'.repeat(G.red);
+}
+let bannerT = 0;
+function banner(text, boss = false, dur = 2.6) {
+  const el = $('banner'); el.textContent = text; el.className = 'show' + (boss ? ' boss' : ''); bannerT = dur;
+}
+function hideHint() { $('hint').classList.remove('show'); }
+let hintT = 0;
+function showHint(text, dur) { $('hint').textContent = text; $('hint').classList.add('show'); hintT = dur; }
+function edgeFlash(dirW, kind) {
+  const p = project(camera.position.clone().addScaledVector(dirW, 1000));
+  if (p.on && p.x > 0 && p.x < innerWidth && p.y > 0 && p.y < innerHeight) return;
+  const fwd = new THREE.Vector3(); camera.getWorldDirection(fwd);
+  const a = Math.atan2(dirW.x, -dirW.z) - Math.atan2(fwd.x, -fwd.z);
+  const side = Math.sin(a) > 0 ? 'r' : 'l';
+  const el = $('e' + side); el.classList.remove('white', 'red'); void el.offsetWidth; el.classList.add(kind);
+  setTimeout(() => el.classList.remove(kind), 900);
+}
+
+// ---------- 오프닝
+function startGame() {
+  $('title').classList.add('hide');
+  audio.start();
+  G.state = 'opening'; G.ot = 0; G.openingStars = 0;
+  buildQueue();
+  $('skip').classList.add('show');
+}
+$('start').addEventListener('click', startGame);
+$('skip').addEventListener('click', () => { if (G.state === 'opening') skipOpening(); });
+function skipOpening() {
+  G.ot = 18.5;
+  if (!S.Polaris.risen) startRise('Polaris', 2, 0.6);
+  while (G.openingStars < 20) { startRise(G.queue.shift(), rollGrade(), 0.6); G.openingStars++; }
+  view.pitch = DEFAULT_PITCH; sky.bgMat.uniforms.uFade.value = 1;
+  $('fade').style.opacity = 0; $('titleText').className = '';
+}
+function openingUpdate(dt) {
+  G.ot += dt;
+  const t = G.ot;
+  $('fade').style.opacity = clamp(1 - t / 2.2, 0, 1);
+  if (t > 3.5 && t < 7.5 && view.tYaw == null) view.pitch = lerp(-0.12, DEFAULT_PITCH, smooth01((t - 3.5) / 3.5));
+  if (t > 7 && !S.Polaris.risen) { startRise('Polaris', 2, 0.9); audio.polaris(); }
+  if (t > 8.6 && !G.titleShown) { G.titleShown = true; $('titleText').className = 'show'; }
+  if (t > 11.2 && G.titleShown && !G.titleGone) { G.titleGone = true; $('titleText').className = 'gone'; }
+  sky.bgMat.uniforms.uFade.value = clamp((t - 9.5) / 8, 0, 1);
+  if (t > 11 && G.openingStars < 20) {
+    const want = Math.floor((t - 11) / 0.32);
+    while (G.openingStars < Math.min(20, want + 1)) { startRise(G.queue.shift(), rollGrade(), 0.8); G.openingStars++; }
+  }
+  if (t > 18 && !G.hintShown) {
+    G.hintShown = true;
+    $('hint').textContent = '북극성에서 시작해 작은곰자리를 휙 그어 보세요';
+    $('hint').classList.add('show');
+    $('skip').classList.remove('show');
+    conById.UMi.guide = 1;
+    G.nextRise = 1.5;
+  }
+  if (t > 18.5) G.idleRise = true;
+}
+const smooth01 = (x) => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+
+// ---------- 전투
+function nearestDemon(x, z, maxD) {
+  let best = null, bd = maxD;
+  for (const d of demons.list) { if (!d.alive) continue; const dd = Math.hypot(d.x - x, d.z - z); if (dd < bd) { bd = dd; best = d; } }
+  return best;
+}
+// 지킬 대상 고르기: 가까운 악귀 + 언덕에 다가온 악귀일수록 우선
+function guardTarget(b, others) {
+  let best = null, bs = Infinity;
+  for (const d of demons.list) {
+    if (!d.alive || d.type === 'bat') continue;
+    const dd = Math.hypot(d.x - b.x, d.z - b.z), rC = Math.hypot(d.x, d.z);
+    if (dd > 80 && rC > 140) continue;
+    // 다른 신수가 이미 붙어 있으면 덜 끌림
+    const taken = others.some((o) => o !== b && o.target === d) ? 25 : 0;
+    const sc = dd + rC * 0.7 + taken;
+    if (sc < bs) { bs = sc; best = d; }
+  }
+  return best;
+}
+function beastMul(b) {
+  let m = 1;
+  const alive = (id) => G.beasts.some((o) => o.alive && o.con.id === id && o.born > 2.5);
+  const cas = G.beasts.find((o) => o.alive && o.con.id === 'Cas');
+  if (cas && cas !== b && Math.hypot(cas.x - b.x, cas.z - b.z) < 35) m *= 1.2;
+  if (b.con.ability === 'pack' && alive('CMa')) m *= 1.3;
+  if (b.con.ability === 'twins' && b.hp < b.maxHp * 0.5) m *= 1.5;
+  if (G.combos.royal && (b.con.id === 'Cas' || b.con.id === 'Cep')) m *= 1.35;
+  const cep = G.beasts.find((o) => o.alive && o.con.id === 'Cep');
+  if (G.combos.royal && cep && cep !== b && Math.hypot(cep.x - b.x, cep.z - b.z) < 35) m *= 1.15;
+  return m;
+}
+function damageDemon(d, dmg, b) {
+  if (!d.alive) return;
+  if (G.combos.hunt && d.target && d.target.con && d.target.con.ability === 'decoy') dmg *= 1.4;
+  d.hp -= dmg; d.hitFlash = 0.15;
+  fx.burst(d.x, d.y + d.alt + d.size * 0.5, d.z, 6, [1, 0.88, 0.65], 5, 0.18, 0.5);
+  if (d.hp <= 0) killDemon(d);
+}
+function killDemon(d) {
+  d.alive = false; d.dead = 0; G.kills++;
+  fx.burst(d.x, d.y + d.alt + d.size * 0.4, d.z, d.T.boss ? 160 : 14, [0.75, 0.8, 1], d.T.boss ? 14 : 4, d.T.boss ? 0.5 : 0.16, 1.2);
+  if (d.type === 'lord') { G.lordDead = true; }
+}
+function combatUpdate(dt) {
+  const living = G.beasts.filter((b) => b.alive);
+  // 조합
+  const has = (id) => living.some((b) => b.con.id === id && b.born > 2.5);
+  for (const cb of COMBOS) {
+    const on = cb.need.every(has);
+    if (on && !G.combos[cb.id]) banner(cb.ko, false, 2.4);
+    G.combos[cb.id] = on;
+  }
+  const tri = G.combos.triangle ? ['Ori', 'CMa', 'CMi'].map((id) => living.find((b) => b.con.id === id)) : null;
+  // 신수
+  for (const b of G.beasts) {
+    b.born += dt;
+    if (!b.alive) { b.dissolveT += dt; continue; }
+    if (b.born < b.landAt) continue;
+    b.hurt = Math.max(0, b.hurt - dt * 2);
+    b.cd -= dt; b.abil -= dt; b.atkT = Math.max(0, b.atkT - dt * 2.2);
+    const c = b.con;
+    // 능력
+    if (c.ability === 'heal' && b.abil <= 0) { b.abil = 1; for (const o of living) if (Math.hypot(o.x - b.x, o.z - b.z) < 26) o.hp = Math.min(o.maxHp, o.hp + o.maxHp * 0.025); }
+    let t = b.target && b.target.alive ? b.target : null;
+    if (!t || b.retarget <= 0) { t = c.ability === 'decoy' ? nearestDemon(b.x, b.z, 40) : guardTarget(b, living); b.retarget = 0.6; }
+    b.retarget -= dt;
+    b.target = t;
+    let mx = 0, mz = 0, spd = c.speed;
+    const aur = G.beasts.find((o) => o.alive && o.con.id === 'Aur' && o.born > o.landAt);
+    if (aur && Math.hypot(aur.x - b.x, aur.z - b.z) < 30) spd *= 1.3;
+    if (c.ability === 'decoy') {
+      // 토끼: 악귀를 끌고 집 근처를 크게 돔
+      b.circ = (b.circ || 0) + dt * 0.35;
+      const tx = b.home.x + Math.cos(b.circ) * 14, tz = b.home.z + Math.sin(b.circ) * 14;
+      mx = tx - b.x; mz = tz - b.z;
+    } else if (t) {
+      const dx = t.x - b.x, dz = t.z - b.z, dist = Math.hypot(dx, dz);
+      const reach = c.range * (b.body.scaleK) + t.size * 0.4;
+      if (dist > reach) { mx = dx; mz = dz; spd *= 1.5; }
+      b.yaw = Math.atan2(-dz, dx);
+      if (dist <= reach + 0.5 && b.cd <= 0) {
+        b.cd = c.atkInterval; b.atkT = 1;
+        const dmg = (6 + b.power * 0.32) * c.atk * beastMul(b);
+        if (c.ability === 'cleave') {
+          for (const d of demons.list) if (d.alive && Math.hypot(d.x - b.x, d.z - b.z) < reach + 3) damageDemon(d, dmg, b);
+          audio.hit(true);
+        } else if (c.ability === 'aura' || c.ability === 'bolt') {
+          fx.path({ p0: new THREE.Vector3(b.x, b.y + 12, b.z), p1: new THREE.Vector3(b.x, b.y + 16, b.z), p2: new THREE.Vector3(t.x, t.y + 6, t.z), p3: new THREE.Vector3(t.x, t.y + 1, t.z), life: 0.35, s: 0.8, min: 3, c: [1, 0.9, 0.7] });
+          damageDemon(t, dmg, b);
+        } else { damageDemon(t, dmg * (c.body === 'twins' ? 0.6 : 1), b); if (c.body === 'twins') setTimeout(() => damageDemon(t, dmg * 0.6, b), 250); audio.hit(false); }
+      }
+      if (c.ability === 'stomp' && b.abil <= 0 && dist < 12) {
+        b.abil = 5.5; b.atkT = 1;
+        for (const d of demons.list) if (d.alive && Math.hypot(d.x - b.x, d.z - b.z) < 11) { damageDemon(d, (6 + b.power * 0.32) * 1.4, b); d.stun = 1.6; }
+        for (let i = 0; i < 70; i++) { const a = (i / 70) * 6.28; fx.spawn({ x: b.x + Math.cos(a) * 2, y: b.y + 0.5, z: b.z + Math.sin(a) * 2, vx: Math.cos(a) * 16, vy: 1, vz: Math.sin(a) * 16, s: 0.4, min: 2, life: 0.7, c: [0.8, 0.85, 1] }); }
+        audio.hit(true);
+      }
+      if (c.ability === 'gaze' && b.abil <= 0 && dist < 30) {
+        b.abil = 7; b.atkT = 1;
+        const fx0 = dx / dist, fz0 = dz / dist;
+        for (const d of demons.list) {
+          if (!d.alive) continue;
+          const ex = d.x - b.x, ez = d.z - b.z, el = Math.hypot(ex, ez);
+          if (el < 32 && (ex * fx0 + ez * fz0) / (el || 1) > 0.55) { d.stun = d.T.boss ? 1.0 : 2.4; damageDemon(d, (6 + b.power * 0.32) * 0.5, b); }
+        }
+        fx.path({ p0: new THREE.Vector3(b.x, b.y + 14, b.z), p1: new THREE.Vector3(b.x + fx0 * 10, b.y + 12, b.z + fz0 * 10), p2: new THREE.Vector3(b.x + fx0 * 22, b.y + 6, b.z + fz0 * 22), p3: new THREE.Vector3(b.x + fx0 * 30, b.y + 2, b.z + fz0 * 30), life: 0.6, s: 1.1, min: 3, c: [0.7, 1, 0.8] });
+        audio.hit(true);
+      }
+      if (c.ability === 'charge' && b.abil <= 0 && dist > 7 && dist < 40) { b.abil = 6; b.charge = 0.8; b.chargeDir = [dx / dist, dz / dist]; b.hitSet = new Set(); }
+    } else {
+      const dx = b.home.x - b.x, dz = b.home.z - b.z;
+      if (Math.hypot(dx, dz) > 3) { mx = dx; mz = dz; spd *= 0.6; }
+    }
+    if (b.charge > 0) {
+      b.charge -= dt;
+      b.x += b.chargeDir[0] * 32 * dt; b.z += b.chargeDir[1] * 32 * dt; b.atkT = 1;
+      for (const d of demons.list) if (d.alive && !b.hitSet.has(d) && Math.hypot(d.x - b.x, d.z - b.z) < 5) { b.hitSet.add(d); damageDemon(d, (6 + b.power * 0.32) * 1.2, b); }
+      b.move = 1;
+    } else {
+      const L = Math.hypot(mx, mz);
+      if (L > 0.3) { b.x += (mx / L) * spd * dt; b.z += (mz / L) * spd * dt; if (!t || c.ability === 'decoy') b.yaw = Math.atan2(-mz, mx); b.move = 1; } else b.move = 0;
+    }
+    // 너무 멀리 가지 않게
+    const r = Math.hypot(b.x, b.z);
+    if (r > 160) { b.x *= 160 / r; b.z *= 160 / r; }
+    if (r < 26) { b.x *= 26 / r; b.z *= 26 / r; }
+    b.y = terrainH(b.x, b.z);
+  }
+  // 악귀
+  const hare = living.find((b) => b.con.ability === 'decoy' && b.born > b.landAt);
+  let danger = 0;
+  for (const d of demons.list) {
+    if (!d.alive) { d.dead += dt * 0.9; continue; }
+    d.spawnT += dt; d.hitFlash = Math.max(0, d.hitFlash - dt); d.atkCd -= dt;
+    if (d.stun > 0) { d.stun -= dt; continue; }
+    let spd = d.T.speed * (d.slow > 0 ? 0.5 : 1);
+    d.slow = Math.max(0, d.slow - dt);
+    const rC = Math.hypot(d.x, d.z);
+    danger = Math.max(danger, 1 - clamp((rC - 10) / 110, 0, 1));
+    if (d.type === 'bat') {
+      // 언덕 위로 날아올라 하늘의 밝은 별을 삼킴
+      d.alt = Math.min(60, d.alt + dt * (rC < 120 ? 10 : 2));
+      if (rC > 30) { d.x -= (d.x / rC) * spd * dt; d.z -= (d.z / rC) * spd * dt; }
+      d.life = (d.life || 0) + dt;
+      if (d.life > 14 && !d.ate) { d.ate = true; eatStar(d); }
+      if (d.ate) { d.alt += dt * 30; if (d.alt > 120) { d.alive = false; d.dead = 0.5; } }
+      d.yaw = Math.atan2(d.z, -d.x);
+      continue;
+    }
+    // 목표: 토끼 미끼 > 가까운 신수 > 언덕 꼭대기
+    let tgt = null;
+    if (hare && Math.hypot(hare.x - d.x, hare.z - d.z) < 38) tgt = hare;
+    else { let bd = 13 + d.size * 0.5; for (const b of living) { if (b.born < b.landAt) continue; const dd = Math.hypot(b.x - d.x, b.z - d.z); if (dd < bd) { bd = dd; tgt = b; } } }
+    d.target = tgt;
+    let tx = 0, tz = 0;
+    if (tgt) {
+      tx = tgt.x; tz = tgt.z;
+      const dist = Math.hypot(tx - d.x, tz - d.z);
+      if (dist < d.T.range + d.size * 0.3 + tgt.body.scaleK * 1.5) {
+        spd = 0;
+        if (d.atkCd <= 0) {
+          d.atkCd = d.T.atkInterval;
+          if (!(tgt.con.ability === 'decoy' && Math.random() < 0.5)) { tgt.hp -= d.T.dmg; tgt.hurt = 1; }
+          if (tgt.hp <= 0) dismiss(tgt, false);
+        }
+      }
+    } else { tx = 0; tz = 0; }
+    if (spd > 0) {
+      const dx = tx - d.x, dz = tz - d.z, L = Math.hypot(dx, dz) || 1;
+      // 서로 겹치지 않게 살짝 퍼짐
+      const side = Math.sin(d.seed * 7 + G.t * 0.3) * 0.3;
+      d.x += ((dx / L) + (-dz / L) * side) * spd * dt; d.z += ((dz / L) + (dx / L) * side) * spd * dt;
+      d.yaw = Math.atan2(-dz, dx);
+    }
+    d.y = terrainH(d.x, d.z);
+    // 삼각 결계
+    if (tri && tri.every(Boolean) && inTri(d, tri)) { d.slow = 0.3; d.hp -= 9 * dt; if (d.hp <= 0) killDemon(d); }
+    // 밤의 군주: 다가오며 하늘의 별을 하나씩 끔
+    if (d.type === 'lord') { d.eatT = (d.eatT || 0) + dt; if (d.eatT > 6) { d.eatT = 0; eatStar(d); } }
+    if (rC < 6) {
+      // 언덕에 닿은 악귀는 언덕의 빛을 깎고 흩어짐
+      const cost = { crawler: 6, wolf: 5, wraith: 15, giant: 45, lord: 100 }[d.type] || 6;
+      G.hill = Math.max(0, G.hill - cost); G.hillHit = 1;
+      d.alive = false; d.dead = 0;
+      audio.hit(true);
+      if (G.hill <= 0) { G.loseBy = d.type; lose(); return; }
+    }
+  }
+  demons.list = demons.list.filter((d) => d.alive || d.dead < 1.2);
+  audio.setDanger(danger);
+  G.danger = danger;
+  // 쓰러진 신수 정리
+  for (const b of G.beasts) if (!b.alive && !b.removed && b.dissolveT > 2.2) { b.removed = true; b.body.dispose(); }
+  G.beasts = G.beasts.filter((b) => !b.removed);
+}
+function inTri(d, [a, b, c]) {
+  const s = (p, q, r) => (p.x - r.x) * (q.z - r.z) - (q.x - r.x) * (p.z - r.z);
+  const d1 = s(d, a, b), d2 = s(d, b, c), d3 = s(d, c, a);
+  return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
+}
+function eatStar(d) {
+  let best = null;
+  for (const id in S) { const s = S[id]; if (available(id) && id !== 'Polaris' && (!best || s.grade < S[best].grade)) best = id; }
+  if (!best) return;
+  const s = S[best]; s.eaten = true;
+  const from = starWorld(best);
+  fx.path({ p0: camera.position.clone().addScaledVector(from.sub(camera.position).normalize(), 2600), p1: new THREE.Vector3(d.x, d.y + 300, d.z), p2: new THREE.Vector3(d.x, d.y + 60, d.z), p3: new THREE.Vector3(d.x, d.y + d.alt + 2, d.z), life: 1.4, s: 1, min: 3, c: [1, 0.5, 0.4] });
+  edgeFlash(from.normalize(), 'red');
+  // 잠시 뒤 다시 떠오름 (더 어둡게)
+  setTimeout(() => { if (G.state === 'play' && s.eaten) { s.eaten = false; startRise(best, 6, 1.2); } }, 25000);
+}
+
+// ---------- 끝
+function lose() {
+  if (G.ending) return;
+  G.ending = 'lose'; G.endT = 0; G.state = 'end';
+  audio.dark();
+  for (const id in S) if (id !== 'Polaris') S[id].target = 0;
+  for (const b of G.beasts) dismiss(b, false);
+  setTimeout(() => showResult(false), 3500);
+}
+function win() {
+  if (G.ending) return;
+  G.ending = 'win'; G.endT = 0; G.state = 'end';
+  audio.dawn();
+  for (const d of demons.list) if (d.alive) { d.alive = false; d.dead = 0; }
+  G.beasts.forEach((b, i) => setTimeout(() => { if (b.alive) { b.alive = false; b.dissolveT = 0; b.con.active = null; } }, 2500 + i * 700));
+  setTimeout(() => showResult(true), 9500);
+}
+function showResult(won) {
+  writeSave(won);
+  const el = $('result');
+  el.querySelector('h2').textContent = won ? (G.lordDead ? '완벽한 아침' : '새벽이 왔어요') : '다시, 밤이 온다.';
+  const secs = Math.floor(G.t);
+  el.querySelector('.stats').innerHTML = `<div><b>${G.maxLight}</b><span>이번 밤 최고 빛</span></div><div><b>${Math.floor(secs / 60)}분 ${secs % 60}초</b><span>버틴 시간</span></div><div><b>${G.kills}</b><span>물리친 악귀</span></div>`;
+  drawChart(el.querySelector('canvas'));
+  el.classList.add('show');
+}
+$('again').addEventListener('click', () => location.reload());
+// 기록 저장 (이 브라우저에만)
+const SAVE_KEY = 'byeol-night-v1';
+function loadSave() { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch { return {}; } }
+function writeSave(won) {
+  try {
+    const sv = loadSave();
+    sv.nights = (sv.nights || 0) + 1;
+    if (won) sv.dawns = (sv.dawns || 0) + 1;
+    sv.bestLight = Math.max(sv.bestLight || 0, G.maxLight);
+    sv.chart = [...new Set([...(sv.chart || []), ...G.summoned])];
+    localStorage.setItem(SAVE_KEY, JSON.stringify(sv));
+  } catch {}
+}
+{
+  const sv = loadSave();
+  if (sv.nights) $('record').textContent = `지난 밤 ${sv.nights}번 · 새벽 ${sv.dawns || 0}번 · 최고 빛 ${sv.bestLight || 0} · 이어 본 별자리 ${(sv.chart || []).length}개`;
+}
+// 나만의 성도: 오늘 밤 이은 별자리
+function drawChart(cv) {
+  const w = cv.clientWidth || 320, h = cv.clientHeight || 220;
+  cv.width = w * PR; cv.height = h * PR;
+  const x = cv.getContext('2d'); x.scale(PR, PR);
+  x.fillStyle = '#05070f'; x.fillRect(0, 0, w, h);
+  const ids = [...G.summoned];
+  const pts = (id) => { const s = STARS[id]; const ra = (s.ra / 24) * Math.PI * 2; const r = (90 - s.dec) / 120; return [w / 2 - Math.sin(ra) * r * h * 0.95, h / 2 + Math.cos(ra) * r * h * 0.95 - h * 0.25]; };
+  // 배경 별
+  for (const id in STARS) { const [px, py] = pts(id); x.fillStyle = 'rgba(200,210,255,0.25)'; x.fillRect(px, py, 1, 1); }
+  for (const cid of ids) {
+    const c = conById[cid];
+    x.strokeStyle = 'rgba(255,214,150,0.75)'; x.lineWidth = 1;
+    for (const [a, b] of c.lines) { const A = pts(a), B = pts(b); x.beginPath(); x.moveTo(A[0], A[1]); x.lineTo(B[0], B[1]); x.stroke(); }
+    for (const id of c.stars) { const [px, py] = pts(id); const g = S[id].grade; const r = 0.8 + (6 - g) * 0.45; x.fillStyle = '#fff'; x.beginPath(); x.arc(px, py, r, 0, 6.28); x.fill(); }
+    const [lx, ly] = pts(c.stars[0]); x.fillStyle = 'rgba(255,230,190,0.85)'; x.font = '11px sans-serif'; x.fillText(c.ko, lx + 6, ly - 6);
+  }
+  if (!ids.length) { x.fillStyle = 'rgba(255,255,255,0.5)'; x.font = '13px sans-serif'; x.fillText('오늘 밤 이은 별자리가 없어요', 16, 24); }
+}
+
+// ---------- 매 프레임
+const clock = new THREE.Clock();
+let T = 0;
+// 느린 기기에서는 해상도를 조금씩 낮춤
+const perf = { acc: 0, n: 0, px: PR, min: Q.high ? 0.75 : 0.6 };
+function adaptRes(dt) {
+  perf.acc += dt; perf.n++;
+  if (perf.acc < 2.5) return;
+  const fps = perf.n / perf.acc; perf.acc = 0; perf.n = 0;
+  let np = perf.px;
+  if (fps < 42 && perf.px > perf.min) np = Math.max(perf.min, perf.px - 0.25);
+  else if (fps > 58 && perf.px < PR) np = Math.min(PR, perf.px + 0.25);
+  if (np !== perf.px) { perf.px = np; renderer.setPixelRatio(np); composer.setPixelRatio ? composer.setPixelRatio(np) : null; resize(); }
+}
+function frame() {
+  requestAnimationFrame(frame);
+  const rawDt = clock.getDelta();
+  const dt = Math.min(rawDt, 0.05);
+  if (G.state === 'play' && !document.hidden) adaptRes(rawDt);
+  T += dt;
+  // 시점 복귀 애니메이션
+  if (view.tYaw != null) {
+    let d = view.tYaw - view.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
+    view.yaw += d * Math.min(1, dt * 4); view.pitch += (view.tPitch - view.pitch) * Math.min(1, dt * 4);
+    if (Math.abs(d) < 0.002) view.tYaw = null;
+  }
+  applyView();
+  const playing = G.state === 'play' && !G.paused;
+  if (G.state === 'opening') openingUpdate(dt);
+  if (playing) {
+    G.t += dt;
+    // 웨이브 진행
+    const nw = G.wave + 1;
+    if (nw < WAVES.length && G.t >= WAVES[nw].at) {
+      if (nw === 0) beginWave(0);
+      else { G.t = WAVES[nw].at; offerRelic(() => beginWave(nw)); }
+    }
+    while (G.spawns.length && G.spawns[0].at <= G.t) { const s = G.spawns.shift(); spawnDemon(s.type, s.dir); }
+    if (G.t >= DAWN_T || (G.lordDead && G.wave === 5)) win();
+    // 유성
+    G.nextMeteor -= dt;
+    if (G.nextMeteor <= 0 && !G.meteor) { spawnMeteor(); G.nextMeteor = rand(34, 46) * (G.relics.comet ? 0.5 : 1); }
+  }
+  if (G.state === 'play' || G.state === 'opening') {
+    // 별 떠오르기
+    if (G.idleRise && !G.paused) {
+      G.nextRise -= dt;
+      if (G.nextRise <= 0 && G.queue.length) { G.nextRise = 0.55; const id = G.queue.shift(); startRise(id, rollGrade(id)); }
+    }
+  }
+  if (G.meteor) {
+    const m = G.meteor; m.t += dt;
+    m.head.addScaledVector(m.vel, dt * 0.35).normalize();
+    m.vel.addScaledVector(m.head, -m.vel.dot(m.head)).normalize();
+    m.alpha = clamp(Math.min(m.t * 4, (m.dur - m.t) * 3), 0, 1) * (m.caught ? 0 : 1);
+    sky.drawMeteor(m);
+    if (m.t > m.dur) { G.meteor = null; sky.drawMeteor(null); }
+  }
+  if (playing || G.state === 'end') combatUpdate(playing ? dt : dt * 0.5);
+  // 별 표시
+  for (const id in S) {
+    const s = S[id];
+    let v = s.vis;
+    if (s.rise >= 0) {
+      s.rise += dt / s.riseDur;
+      const k = clamp(s.rise, 0, 1);
+      // 희미하게 떠서 밝아지다 멈춤 (멈추는 곳이 등급)
+      v = s.target * (1 - Math.pow(1 - k, 3)) * (k < 1 ? 0.85 + 0.15 * Math.sin(k * 30) : 1);
+      if (s.rise >= 1) {
+        s.rise = -1; v = s.target; audio.star(s.grade === 0 ? 1 : s.grade);
+        if (s.grade <= 2) { edgeFlash(starWorld(id).sub(camera.position).normalize(), 'white'); }
+      }
+    } else {
+      const tgt = s.eaten ? 0 : (s.risen ? s.target : 0);
+      v += (tgt - v) * Math.min(1, dt * 3);
+    }
+    if (G.ending === 'win') v *= 1 - clamp(G.endT / 6, 0, 1);
+    if (G.ending === 'lose' && id !== 'Polaris') v *= 1 - clamp(G.endT / 2, 0, 1);
+    s.vis = v;
+    sky.setStarVisual(id, v, s.sleeping ? 1 : 0);
+  }
+  // 별자리 선: 가이드·펼침·활성
+  updateScreen();
+  let hov = null;
+  if (G.mouse && !drag && (G.state === 'play' || G.state === 'opening')) {
+    let bd = 50; for (const c of CONSTELLATIONS) { const d = conDist(c, G.mouse.x, G.mouse.y); if (d < bd) { bd = d; hov = c; } }
+  }
+  if (drag && drag.mode === 'stroke' && stroke.length > 3) hov = matchStroke(stroke) || hov;
+  hoverCon = hov;
+  for (const c of CONSTELLATIONS) {
+    const u = c.lineObj.material.uniforms;
+    u.uTime.value = T;
+    let a = 0;
+    if (c.active && c.active.alive) {
+      c.reveal = Math.min(1, (c.reveal || 0) + dt * 1.6);
+      u.uReveal.value = c.reveal;
+      a = c.active.born < 2.5 ? 1.0 : 0.16;
+      u.uColor.value.setRGB(1, 0.84, 0.55);
+    } else {
+      u.uReveal.value = 1;
+      const info = conInfo(c);
+      if (c === hoverCon || (c.guide && !G.firstSummon)) {
+        a = info.ok ? (c.guide && !G.firstSummon ? 0.35 + 0.2 * Math.sin(T * 3) : 0.3) : 0.12;
+        u.uColor.value.setRGB(info.ok ? 0.85 : 0.6, info.ok ? 0.88 : 0.6, info.ok ? 1 : 0.62);
+      }
+    }
+    u.uAlpha.value += (a - u.uAlpha.value) * Math.min(1, dt * 8);
+  }
+  // 라벨
+  const lab = $('label');
+  if (hoverCon && !hoverCon.active) {
+    const info = conInfo(hoverCon);
+    const p = drag && drag.mode === 'stroke' && stroke.length ? stroke[stroke.length - 1] : G.mouse;
+    if (p) {
+      lab.textContent = `${hoverCon.ko} · 빛 ${info.sum}` + (info.up < info.need ? `  (${info.up}/${info.need})` : '');
+      lab.style.transform = `translate(${p.x + 18}px, ${p.y - 30}px)`;
+      lab.classList.toggle('dim', !info.ok);
+      lab.classList.add('show');
+    }
+  } else lab.classList.remove('show');
+  // 신수 몸
+  for (const b of G.beasts) {
+    const formT = b.born - b.landAt;
+    if (formT > 0 && !b.landed) {
+      b.landed = true;
+      fx.burst(b.x, b.y + 1, b.z, 90, [1, 0.9, 0.7], 12, 0.35, 1.2);
+      for (const d of demons.list) if (d.alive) { const dd = Math.hypot(d.x - b.x, d.z - b.z); if (dd < 16) { d.x += ((d.x - b.x) / dd) * 9; d.z += ((d.z - b.z) / dd) * 9; damageDemon(d, 10 + b.power * 0.2, b); } }
+    }
+    b.body.form = clamp(formT / 1.3, 0, 1);
+    b.body.dissolve = b.alive ? 0 : clamp(b.dissolveT / 2.2, 0, 1);
+    const alpha = b.alive ? clamp(formT * 2, 0, 1) : 1 - clamp(b.dissolveT / 2.2, 0, 1);
+    b.body.update(dt, T, { pos: new THREE.Vector3(b.x, b.y, b.z), yaw: b.yaw, move: b.move, atk: b.atkT, hp: b.hp / b.maxHp, alpha: formT < 0 ? 0 : alpha, hurt: b.hurt });
+  }
+  demons.update(dt, T, camera);
+  fx.update(dt);
+  // 삼각 결계 표시
+  drawOverlay(dt);
+  // 하늘
+  G.flash = Math.max(0, G.flash - dt * 1.2);
+  sky.flash = Math.max(G.flash * 0.9, sky.flash - dt * 0.8);
+  if (G.state === 'play') { sky.moonT = clamp(G.t / DAWN_T, 0, 1); sky.lst = 5.4 + (G.t / DAWN_T) * 1.4; }
+  if (G.ending) {
+    G.endT += dt;
+    if (G.ending === 'win') { sky.dawn = clamp(G.endT / 9, 0, 1); sky.bgMat.uniforms.uFade.value = 1 - clamp(G.endT / 5, 0, 1); audio.setNature(1 - sky.dawn * 0.6); }
+    else { sky.dark = clamp(G.endT / 2.5, 0, 1); sky.bgMat.uniforms.uFade.value = 1 - sky.dark; }
+  }
+  sky.update(dt, T, camera, PR);
+  world.update(dt, T, sky.moonDir, sky.dawn, PR);
+  demons.setPx(PR); fx.setPx(PR);
+  // 화면 밖 위험
+  edgeDanger();
+  // 밤 시계 21:00 → 05:00
+  {
+    const mins = 21 * 60 + Math.floor((G.firstSummon ? clamp(G.t / DAWN_T, 0, 1) : 0) * 480);
+    const hh = Math.floor(mins / 60) % 24, mm = mins % 60;
+    const txt = `${String(hh).padStart(2, '0')}:${String(mm - (mm % 5)).padStart(2, '0')}`;
+    if ($('clock').textContent !== txt) $('clock').textContent = txt;
+    $('clock').classList.toggle('show', G.state === 'play' || (G.state === 'opening' && G.ot > 18));
+  }
+  // 언덕의 빛
+  $('hill').classList.toggle('show', G.state === 'play');
+  $('hill').firstElementChild && ($('hill').firstElementChild.style.width = G.hill + '%');
+  G.hillHit = Math.max(0, G.hillHit - dt * 1.5);
+  $('hurt').style.opacity = G.hillHit * 0.9 + (G.danger || 0) * 0.07;
+  $('compass').firstElementChild && ($('compass').firstElementChild.style.transform = `rotate(${view.yaw}rad)`);
+  if (hintT > 0) { hintT -= dt; if (hintT <= 0) hideHint(); }
+  if (bannerT > 0) { bannerT -= dt; if (bannerT <= 0) $('banner').className = ''; }
+  composer.render();
+}
+function edgeDanger() {
+  let L = 0, Rr = 0;
+  const fwd = new THREE.Vector3(); camera.getWorldDirection(fwd);
+  const fa = Math.atan2(fwd.x, -fwd.z);
+  const hf = Math.atan(Math.tan((view.fov * Math.PI) / 360) * camera.aspect);
+  for (const d of demons.list) {
+    if (!d.alive) continue;
+    const r = Math.hypot(d.x, d.z); if (r > 120) continue;
+    let a = Math.atan2(d.x, -d.z) - fa; a = Math.atan2(Math.sin(a), Math.cos(a));
+    if (Math.abs(a) < hf * 0.95) continue;
+    const k = (1 - r / 120) * (d.T.boss ? 2 : 1);
+    if (a > 0) Rr += k; else L += k;
+  }
+  $('dl').style.opacity = clamp(L * 0.35, 0, 0.9); $('dr').style.opacity = clamp(Rr * 0.35, 0, 0.9);
+}
+function drawOverlay(dt) {
+  const x = octx; x.setTransform(PR, 0, 0, PR, 0, 0);
+  x.clearRect(0, 0, innerWidth, innerHeight);
+  // 긋는 선 (빛나는 손길)
+  const draw = (pts, alpha, ok) => {
+    if (pts.length < 2) return;
+    x.lineCap = 'round'; x.lineJoin = 'round';
+    for (const [w, a] of [[9, 0.08], [4, 0.18], [1.6, 0.8]]) {
+      x.strokeStyle = ok ? `rgba(255,220,160,${a * alpha})` : `rgba(210,225,255,${a * alpha})`; x.lineWidth = w;
+      x.beginPath(); x.moveTo(pts[0].x, pts[0].y); for (const p of pts) x.lineTo(p.x, p.y); x.stroke();
+    }
+  };
+  if (stroke.length) draw(stroke, 1, false);
+  if (G.lastStroke) { G.lastStroke.t += dt; const a = 1 - G.lastStroke.t / 0.6; if (a > 0) draw(G.lastStroke.pts, a, G.lastStroke.ok); else G.lastStroke = null; }
+  // 첫 소환 안내 점선
+  if (conById.UMi.guide && !G.firstSummon && G.hintShown) {
+    x.setLineDash([3, 7]); x.strokeStyle = `rgba(220,230,255,${0.35 + 0.2 * Math.sin(T * 3)})`; x.lineWidth = 1.4;
+    for (const [a, b] of conById.UMi.lines) { const A = scr[a], B = scr[b]; if (!A.on || !B.on) continue; x.beginPath(); x.moveTo(A.x, A.y); x.lineTo(B.x, B.y); x.stroke(); }
+    x.setLineDash([]);
+  }
+  // 겨울의 대삼각형 결계
+  if (G.combos.triangle) {
+    const tri = ['Ori', 'CMa', 'CMi'].map((id) => G.beasts.find((b) => b.alive && b.con.id === id));
+    if (tri.every(Boolean)) {
+      const ps = tri.map((b) => project(new THREE.Vector3(b.x, b.y + 0.5, b.z)));
+      if (ps.every((p) => p.on)) {
+        x.strokeStyle = `rgba(190,210,255,${0.35 + 0.15 * Math.sin(T * 4)})`; x.lineWidth = 2;
+        x.beginPath(); x.moveTo(ps[0].x, ps[0].y); x.lineTo(ps[1].x, ps[1].y); x.lineTo(ps[2].x, ps[2].y); x.closePath(); x.stroke();
+        x.fillStyle = 'rgba(150,180,255,0.05)'; x.fill();
+      }
+    }
+  }
+}
+
+// 시험용 손잡이 (자동 화면 점검에 씀)
+window.__game = {
+  G, S, view, sky, demons, skipOpening, conById, summon: (id) => summon(conById[id]),
+  riseAll: () => { while (G.queue.length) { const id = G.queue.shift(); startRise(id, rollGrade(id), 0.2); } },
+  setGrade: (id, g) => { S[id].grade = g; S[id].target = GRADE_VIS[g]; },
+  start: startGame, spawn: (type, az) => spawnDemon(type, az), setT: (t) => { G.t = t; },
+  look: (yaw, pitch, fov) => { view.yaw = yaw; view.pitch = pitch; if (fov) view.fov = fov; view.tYaw = null; },
+  screen: (id) => scr[id], win, lose, conInfo, CONSTELLATIONS,
+};
+applyView();
+updateHud();
+frame();
