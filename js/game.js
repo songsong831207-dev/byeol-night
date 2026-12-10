@@ -761,7 +761,7 @@ function adaptRes(dt) {
 function frame() {
   requestAnimationFrame(frame);
   const rawDt = clock.getDelta();
-  const dt = Math.min(rawDt, 0.05);
+  const dt = Math.min(rawDt, 0.05 * G.speed) ;
   if (G.state === 'play' && !document.hidden) adaptRes(rawDt);
   T += dt;
   // 시점 복귀 애니메이션
@@ -971,6 +971,29 @@ window.__game = {
   look: (yaw, pitch, fov) => { view.yaw = yaw; view.pitch = pitch; if (fov) view.fov = fov; view.tYaw = null; },
   screen: (id) => scr[id], win, lose, conInfo, CONSTELLATIONS,
 };
+// 주소 뒤에 ?dev 를 붙이면 화면 점검용 장면을 바로 만듦 (게임 플레이에는 영향 없음)
+const DEV = new URLSearchParams(location.search);
+G.speed = +(DEV.get('speed') || 1);
+if (DEV.has('dev')) {
+  startGame(); skipOpening();
+  window.__game.riseAll();
+  const deg = (k, d) => (DEV.has(k) ? (+DEV.get(k) * Math.PI) / 180 : d);
+  view.yaw = deg('yaw', 0); view.pitch = deg('pitch', DEFAULT_PITCH); view.fov = +(DEV.get('fov') || 62);
+  const g = DEV.has('g') ? +DEV.get('g') : null;
+  setTimeout(() => {
+    for (const id of (DEV.get('beasts') || '').split(',').filter(Boolean)) {
+      const c = conById[id]; if (!c) continue;
+      for (const sid of c.stars) { const s = S[sid]; s.risen = true; s.rise = -1; s.vis = 1; if (g != null) { s.grade = g; s.target = GRADE_VIS[g]; } }
+      summon(c, false);
+    }
+    for (const part of (DEV.get('demons') || '').split(',').filter(Boolean)) {
+      const [type, n] = part.split(':');
+      for (let k = 0; k < (+n || 1); k++) { const a = view.yaw + rand(-0.4, 0.4), r = rand(90, 160); demons.spawn(type, Math.sin(-a) * r, -Math.cos(a) * r); }
+    }
+    if (DEV.has('relic')) offerRelic(() => {});
+    if (DEV.has('hidehud')) document.querySelectorAll('#hint,#label,#banner,#clock,#hud,#compass,#hill,#skip,#shards').forEach((e) => (e.style.display = 'none'));
+  }, 200);
+}
 applyView();
 updateHud();
 frame();
