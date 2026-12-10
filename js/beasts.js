@@ -143,9 +143,11 @@ function wingPair(S, root, A, span, flapSpeed) {
     const up2 = up + 0.25 + f * 0.25;
     const t = V(root.x - 0.18, e.y + Math.sin(up2) * span * 0.55, e.z + side * Math.cos(up2) * span * 0.55);
     S.push([V(root.x, root.y, root.z + side * 0.06), e, 0.07 * span, 0.05 * span, 0.9], [e, t, 0.05 * span, 0.012, 0.9]);
-    for (let k = 0; k < 4; k++) { // 깃털
-      const q = 0.25 + k * 0.25; const b = V(root.x + (e.x - root.x) * q * 2, 0, 0); b.y = root.y + (t.y - root.y) * q; b.z = root.z + (t.z - root.z) * q;
-      S.push([b, V(b.x - 0.28 * span, b.y - 0.04, b.z + side * 0.02), 0.03 * span, 0.008, 0.55]);
+    for (let k = 0; k < 6; k++) { // 겹친 깃털이 이어져 넓은 날개면이 됨 (끝으로 갈수록 길고 가늘게)
+      const q = 0.1 + k * 0.15; const b = V(root.x + (t.x - root.x) * q, root.y + (t.y - root.y) * q, root.z + (t.z - root.z) * q);
+      const L = (0.24 + 0.16 * q) * span;
+      // 가는 깃털을 크게 녹여 붙여 한 장의 날개면처럼
+      S.push([b, V(b.x - L, b.y - 0.08 * span, b.z + side * 0.04 * span), (0.06 - 0.02 * q) * span, (0.02 - 0.008 * q) * span, 0.55, 4.5]);
     }
   }
 }
@@ -173,17 +175,29 @@ function serpent(p) {
     for (let i = 0; i <= N; i++) {
       const f = i / N;
       const x = 0.9 - f * 1.9;
-      const wave = Math.sin(A.t * 2.2 + A.phase - f * 7) * (0.18 + 0.12 * A.move) * (0.3 + f);
+      let wave = Math.sin(A.t * 2.2 + A.phase - f * 7) * (0.18 + 0.12 * A.move) * (0.3 + f);
       const lift = i < 3 ? (3 - i) * 0.12 + A.atk * 0.12 : 0;
-      const cur = V(x, 0.08 + lift + (p.fly ? 0.35 + Math.sin(A.t + f * 4) * 0.06 : 0), wave);
+      // 나는 용: 몸이 위아래로 물결치며 하늘을 헤엄침
+      const fy = p.fly ? 0.5 + Math.sin(f * 7.5 - A.t * 1.6) * 0.16 * (0.4 + f) + (1 - f) * 0.15 : 0;
+      if (p.fly) wave *= 0.35;
+      const cur = V(x, 0.08 + lift + fy, wave);
       const r = (0.09 + 0.05 * Math.sin(f * Math.PI)) * (1 - f * 0.7) * p.b;
       if (prev) S.push([prev, cur, prev.r, r, i < 2 ? 1.2 : 0.8]);
       cur.r = r; prev = cur;
+      if (i === 0) var first = cur;
     }
-    const h = V(1.0, 0.45 + A.atk * 0.12 + (p.fly ? 0.35 : 0), 0);
-    S.push([V(0.9, 0.44 + A.atk * 0.12 + (p.fly ? 0.35 : 0), 0), h, 0.08 * p.b, 0.05 * p.b, 1.3]);
+    const hy = p.fly ? first.y + 0.04 : 0.45 + A.atk * 0.12;
+    const h = V(1.08, hy - (p.fly ? 0.03 : 0), first.z);
+    S.push([V(0.9, hy, first.z), h, 0.08 * p.b, 0.05 * p.b, 1.3]);
     if (p.horns) for (const z of [-1, 1]) S.push([V(0.94, h.y + 0.04, z * 0.04), V(0.86, h.y + 0.16, z * 0.09), 0.02, 0.006, 1.2]);
-    if (p.fly) wingPair(S, V(0.65, 0.75, 0), A, 0.7, 0.6);
+    if (p.fly) {
+      wingPair(S, V(0.6, 0.85, 0), A, 0.75, 0.6);
+      for (const [fx, fz] of [[0.55, -1], [0.55, 1], [-0.1, -1], [-0.1, 1]]) { // 짧은 네 다리와 발톱
+        const cy = 0.08 + 0.5 + Math.sin(((0.9 - fx) / 1.9) * 7.5 - A.t * 1.6) * 0.16 * (0.4 + (0.9 - fx) / 1.9) + (1 - (0.9 - fx) / 1.9) * 0.15;
+        const k = V(fx + 0.04, cy - 0.16, fz * 0.1), ft = V(fx + 0.1, cy - 0.26, fz * 0.1);
+        S.push([V(fx, cy, fz * 0.04), k, 0.045 * p.b, 0.03 * p.b, 0.8], [k, ft, 0.03 * p.b, 0.012, 0.8]);
+      }
+    }
     return S;
   };
 }
@@ -215,13 +229,16 @@ function scorpion(p) {
       S.push([V(0.25, y, z * 0.1), a, 0.035, 0.03, 0.8], [a, c, 0.07, 0.03, 1.1]);
     }
     if (!p.crab) {
-      let prev = V(-0.25, y, 0);
-      for (let i = 1; i <= 6; i++) {
-        const ang = (i / 6) * (2.4 + A.atk * 0.5) + Math.sin(A.t * 1.5) * 0.05;
-        const cur = V(-0.25 - Math.sin(ang) * 0.2 * i * 0.5, y + (1 - Math.cos(ang)) * 0.17 * i * 0.5, 0);
-        S.push([prev, cur, 0.06 * (1 - i * 0.08), 0.05 * (1 - i * 0.08), 0.9]); prev = cur;
+      // 꼬리: 뒤로 뻗었다가 위로 말려 몸 위로 넘어오는 다섯 마디 + 독침
+      let prev = V(-0.25, y + 0.02, 0);
+      const curl = A.atk * 0.35 + Math.sin(A.t * 1.5) * 0.04;
+      for (let i = 0; i < 6; i++) {
+        const th = (2.8 - i * (0.52 + curl * 0.15));
+        const cur = V(prev.x + Math.cos(th) * 0.12, prev.y + Math.sin(th) * 0.12, 0);
+        S.push([prev, cur, 0.062 - i * 0.005, 0.057 - i * 0.005, 0.9]); prev = cur;
       }
-      S.push([prev, V(prev.x + 0.12, prev.y - 0.06, 0), 0.03, 0.005, 1.5]);
+      S.push([prev, V(prev.x + 0.06, prev.y - 0.02, 0), 0.05, 0.04, 1.2]); // 독주머니
+      S.push([V(prev.x + 0.06, prev.y - 0.02, 0), V(prev.x + 0.11, prev.y - 0.09, 0), 0.025, 0.004, 1.5]);
     }
     return S;
   };
@@ -481,7 +498,7 @@ function lightBodyMaterial() {
         float d = 1e5;
         for (int i = 0; i < MAXSEG; i++) {
           if (i >= uN) break;
-          d = smin(d, sdRC(p, uA[i], uB[i], uR[i].x, uR[i].y), uK);
+          d = smin(d, sdRC(p, uA[i], uB[i], uR[i].x, uR[i].y), uK * uR[i].z);
         }
         return d;
       }
@@ -500,11 +517,11 @@ function lightBodyMaterial() {
         float t = max(tb.x, 0.0), tEnd = tb.y;
         float minD = 1e5, tMin = t; bool hit = false;
         float eps = 0.0025;
-        for (int i = 0; i < 56; i++) {
+        for (int i = 0; i < 80; i++) {
           vec3 p = ro + rd * t; float d = map(p);
           if (d < minD) { minD = d; tMin = t; }
           if (d < eps) { hit = true; break; }
-          t += max(d * 0.9, 0.004);
+          t += max(d * 0.95, 0.006);
           if (t > tEnd) break;
         }
         vec3 col = vec3(0.0); vec3 pHit;
@@ -517,7 +534,7 @@ function lightBodyMaterial() {
           float fres = pow(1.0 - ndv, 2.6);
           // 몸 안을 지나는 빛의 두께 (두꺼운 곳이 더 밝음 = 빛이 쌓임)
           float thick = 0.0, st = 0.035;
-          vec3 q = pHit;
+          vec3 q = pHit - rd * st * fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
           for (int j = 0; j < 14; j++) {
             q += rd * st; float d = map(q);
             if (d > 0.0) break;
@@ -704,7 +721,7 @@ export class BeastBody {
         U.uA.value[i].set(sg[0].x, sg[0].y + lift, sg[0].z);
         U.uB.value[i].set(sg[1].x, sg[1].y + lift, sg[1].z);
         const r0 = sg[2] * e, r1 = sg[3] * e;
-        U.uR.value[i].set(r0, r1, sg[4]);
+        U.uR.value[i].set(r0, r1, sg[5] || 1); // z: 이 마디가 이웃과 녹아 붙는 정도
         for (const [pp, rr] of [[U.uA.value[i], r0], [U.uB.value[i], r1]]) {
           mn.x = Math.min(mn.x, pp.x - rr); mn.y = Math.min(mn.y, pp.y - rr); mn.z = Math.min(mn.z, pp.z - rr);
           mx.x = Math.max(mx.x, pp.x + rr); mx.y = Math.max(mx.y, pp.y + rr); mx.z = Math.max(mx.z, pp.z + rr);
