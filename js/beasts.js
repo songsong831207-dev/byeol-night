@@ -253,10 +253,10 @@ function scorpion(p) {
       for (let i = 0; i < 6; i++) {
         const th = (2.8 - i * (0.52 + curl * 0.15));
         const cur = V(prev.x + Math.cos(th) * 0.12, prev.y + Math.sin(th) * 0.12, 0);
-        S.push([prev, cur, 0.052 - i * 0.004, 0.046 - i * 0.004, 0.9, 0.3]); prev = cur;
+        S.push([prev, cur, 0.045 - i * 0.004, 0.038 - i * 0.004, 0.9, 0.25]); prev = cur;
       }
-      S.push([prev, V(prev.x + 0.05, prev.y - 0.03, 0), 0.06, 0.05, 1.2, 0.6]); // 독주머니
-      S.push([V(prev.x + 0.05, prev.y - 0.03, 0), V(prev.x + 0.08, prev.y - 0.17, 0), 0.03, 0.003, 1.5, 0.8]); // 아래로 휜 독침
+      S.push([prev, V(prev.x + 0.04, prev.y - 0.04, 0), 0.045, 0.035, 1.2, 0.5]); // 독주머니
+      S.push([V(prev.x + 0.04, prev.y - 0.04, 0), V(prev.x + 0.02, prev.y - 0.22, 0), 0.026, 0.002, 1.5, 0.6]); // 아래로 휜 긴 독침
     }
     return S;
   };
