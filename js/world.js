@@ -112,7 +112,7 @@ export class World {
   }
 
   _terrain() {
-    const RINGS = this.q.high ? 300 : 180, SEG = this.q.high ? 640 : 320, RMAX = 2600;
+    const RINGS = this.q.high ? 300 : 240, SEG = this.q.high ? 640 : 480, RMAX = 2600;
     const pos = [], col = [], idx = [];
     const rings = [0];
     for (let i = 1; i <= RINGS; i++) rings.push(RMAX * Math.pow(i / RINGS, 2.3));

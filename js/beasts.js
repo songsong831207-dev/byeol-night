@@ -38,8 +38,9 @@ function quadruped(p) {
       const b = V(neckTop.x + h[0], neckTop.y + h[1], h[2]);
       const m = V(neckTop.x + h[3], neckTop.y + h[4], h[5]);
       const t = V(neckTop.x + h[6], neckTop.y + h[7], h[8]);
-      S.push([b, m, 0.05, 0.035, 1.1], [m, t, 0.035, 0.012, 1.3]);
+      S.push([b, m, 0.05, 0.035, 1.1, 0.4], [m, t, 0.035, 0.01, 1.3, 0.4]); // 뿔은 머리에 덜 녹아들게
     }
+    if (p.hump) S.push([V(sh.x - 0.2, sh.y + 0.08, 0), V(sh.x + 0.02, sh.y + 0.16, 0), p.hump * 0.8, p.hump, 0.9]); // 황소 어깨 혹
     // 다리
     const legs = [[hip, -p.legZ, 0], [hip, p.legZ, Math.PI], [sh, -p.legZ, Math.PI * 0.5], [sh, p.legZ, Math.PI * 1.5]];
     legs.forEach(([root, z, off], i) => {
@@ -64,7 +65,17 @@ function quadruped(p) {
       else S.push([V(j.x - 0.02, j.y + 0.1, z * 0.8), j.clone().lerp(k, 0.45), p.legR[0] * 1.25, p.legR[0] * 0.95, 0.65]);
       S.push([f, V(f.x + (p.hoof ? 0.02 : p.leg[1] * 0.2), f.y - 0.005, f.z), p.legR[2] * (p.hoof ? 1.25 : 1.15), p.legR[2] * (p.hoof ? 1.1 : 0.85), 0.55]);
     });
-    if (p.mane) { S.push([V(sh.x - 0.04, sh.y + 0.1, 0), V(neckTop.x - 0.05, neckTop.y + 0.04, 0), p.mane * 0.85, p.mane * 1.05, 0.9]); S.push([V(neckTop.x - 0.04, neckTop.y - 0.12, 0), V(neckTop.x - 0.02, neckTop.y + 0.1, 0), p.mane * 0.95, p.mane * 0.9, 0.9]); }
+    if (p.mane >= 0.15) {
+      // 사자 갈기: 공 하나가 아니라, 목과 머리 둘레로 뻗친 털뭉치 여러 갈래(바람에 살짝 흔들림)
+      const c = V(neckTop.x - 0.04, neckTop.y - 0.02, 0);
+      S.push([V(sh.x - 0.02, sh.y + 0.06, 0), c, p.mane * 0.55, p.mane * 0.7, 0.9, 1.5]);
+      for (let i = 0; i < 9; i++) {
+        const a = -1.5 + i * (3.4 / 8); const zz = (i % 2 ? 1 : -1) * 0.9;
+        const sw = Math.sin(A.t * 1.3 + i) * 0.03;
+        const dir = V(-Math.sin(a) * 0.55 - 0.35, Math.cos(a), zz).normalize();
+        S.push([c.clone().addScaledVector(dir, p.mane * 0.3), c.clone().addScaledVector(dir, p.mane * 0.95).add(V(sw - 0.04, 0, 0)), p.mane * 0.42, p.mane * 0.13, 0.85, 1.2]);
+      }
+    } else if (p.mane) { S.push([V(sh.x - 0.04, sh.y + 0.1, 0), V(neckTop.x - 0.05, neckTop.y + 0.04, 0), p.mane * 0.85, p.mane * 1.05, 0.9]); S.push([V(neckTop.x - 0.04, neckTop.y - 0.12, 0), V(neckTop.x - 0.02, neckTop.y + 0.1, 0), p.mane * 0.95, p.mane * 0.9, 0.9]); }
     if (p.wings) wingPair(S, V(sh.x - 0.05, sh.y + 0.08, 0), A, p.wings, 1);
     // 꼬리
     if (p.tail) {
@@ -216,29 +227,36 @@ function fish(p) {
   };
 }
 function scorpion(p) {
+  // 몸통·꼬리를 마디마디 따로 보이게(녹아 붙는 정도를 낮춤), 집게는 손과 두 손가락으로
   return (A) => {
-    const S = []; const y = 0.14;
-    S.push([V(-0.25, y, 0), V(0.25, y + 0.02, 0), 0.13, 0.16, 1]);
+    const S = []; const y = 0.13;
+    if (p.crab) S.push([V(0.02, y, -0.13), V(0.02, y + 0.01, 0.13), 0.15, 0.15, 1]); // 게: 옆으로 넓은 등딱지
+    else {
+      const R = [0.1, 0.115, 0.12, 0.115, 0.1, 0.085];
+      for (let i = 0; i < 5; i++) { const x0 = 0.3 - i * 0.12; S.push([V(x0, y, 0), V(x0 - 0.12, y + 0.005, 0), R[i], R[i + 1], 1, 0.35]); }
+    }
     for (let i = 0; i < 4; i++) for (const z of [-1, 1]) {
       const x = 0.15 - i * 0.12; const s = Math.sin(A.phase * 2 + i + (z > 0 ? 1.5 : 0)) * 0.05 * A.move;
-      const k = V(x + s, y + 0.08, z * 0.28), f = V(x + 0.05 + s, 0, z * 0.42);
-      S.push([V(x, y, z * 0.1), k, 0.03, 0.025, 0.5], [k, f, 0.025, 0.012, 0.5]);
+      const k = V(x + s, y + 0.1, z * 0.26), f = V(x + 0.05 + s, 0, z * 0.42);
+      S.push([V(x, y, z * 0.08), k, 0.028, 0.022, 0.5, 0.6], [k, f, 0.022, 0.01, 0.5, 0.6]);
     }
-    for (const z of [-1, 1]) { // 집게
-      const a = V(0.48, y + 0.03 + A.atk * 0.08, z * 0.22), c = V(0.68, y + 0.05 + A.atk * 0.12, z * 0.16);
-      S.push([V(0.25, y, z * 0.1), a, 0.035, 0.03, 0.8], [a, c, 0.07, 0.03, 1.1]);
+    for (const z of [-1, 1]) { // 집게: 팔, 불룩한 손, 벌어졌다 닫히는 두 손가락
+      const op = 0.05 + A.atk * 0.06;
+      const a = V(0.46, y + 0.04 + A.atk * 0.06, z * 0.24), h = V(0.58, y + 0.05 + A.atk * 0.08, z * 0.22);
+      S.push([V(0.28, y, z * 0.08), a, 0.035, 0.03, 0.8, 0.6], [a, h, 0.055, 0.065, 1.1, 0.8],
+        [h, V(0.76, h.y + 0.01, z * (0.2 - op)), 0.035, 0.008, 0.9, 0.6], [h, V(0.75, h.y + 0.02, z * (0.24 + op)), 0.03, 0.008, 0.9, 0.6]);
     }
     if (!p.crab) {
-      // 꼬리: 뒤로 뻗었다가 위로 말려 몸 위로 넘어오는 다섯 마디 + 독침
-      let prev = V(-0.25, y + 0.02, 0);
+      // 꼬리: 구슬처럼 이어진 여섯 마디가 뒤로 뻗었다 위로 말려 몸 위로 넘어오고, 끝에 독주머니와 독침
+      let prev = V(-0.3, y + 0.02, 0);
       const curl = A.atk * 0.35 + Math.sin(A.t * 1.5) * 0.04;
       for (let i = 0; i < 6; i++) {
         const th = (2.8 - i * (0.52 + curl * 0.15));
         const cur = V(prev.x + Math.cos(th) * 0.12, prev.y + Math.sin(th) * 0.12, 0);
-        S.push([prev, cur, 0.062 - i * 0.005, 0.057 - i * 0.005, 0.9]); prev = cur;
+        S.push([prev, cur, 0.052 - i * 0.004, 0.046 - i * 0.004, 0.9, 0.3]); prev = cur;
       }
-      S.push([prev, V(prev.x + 0.06, prev.y - 0.02, 0), 0.05, 0.04, 1.2]); // 독주머니
-      S.push([V(prev.x + 0.06, prev.y - 0.02, 0), V(prev.x + 0.11, prev.y - 0.09, 0), 0.025, 0.004, 1.5]);
+      S.push([prev, V(prev.x + 0.05, prev.y - 0.03, 0), 0.06, 0.05, 1.2, 0.6]); // 독주머니
+      S.push([V(prev.x + 0.05, prev.y - 0.03, 0), V(prev.x + 0.08, prev.y - 0.17, 0), 0.03, 0.003, 1.5, 0.8]); // 아래로 휜 독침
     }
     return S;
   };
@@ -377,7 +395,7 @@ const RIGS = {
     tail: [0.22, 0.12, 0.2, 0.06], tailR: [0.045, 0.03, 0.012], tailSpeed: 6, lunge: 0.22, headDip: 0.14 }),
   bull: quadruped({ hoof: true, hip: [-0.5, 0.62], sh: [0.34, 0.7], torso: [0.27, 0.32], belly: 0.08, neck: [0.2, -0.02], neckR: [0.24, 0.17], head: [0.2, -0.17], headR: [0.14, 0.1],
     ears: [[-0.02, 0.04, -0.12, -0.04, 0.05, -0.22, 0.04, 0.02], [-0.02, 0.04, 0.12, -0.04, 0.05, 0.22, 0.04, 0.02]],
-    horns: [[0.0, 0.08, -0.1, 0.02, 0.18, -0.3, 0.14, 0.32, -0.26], [0.0, 0.08, 0.1, 0.02, 0.18, 0.3, 0.14, 0.32, 0.26]],
+    horns: [[0.0, 0.1, -0.1, 0.0, 0.2, -0.32, 0.18, 0.42, -0.3], [0.0, 0.1, 0.1, 0.0, 0.2, 0.32, 0.18, 0.42, 0.3]], hump: 0.2,
     legZ: 0.17, leg: [0.32, 0.3], legR: [0.11, 0.08, 0.06], tail: [0.05, -0.2, 0.03, -0.25], tailR: [0.03, 0.02, 0.03], lunge: 0.3, headDip: 0.2 }),
   hare: quadruped({ hip: [-0.22, 0.36], sh: [0.14, 0.4], torso: [0.21, 0.16], belly: 0.0, neck: [0.1, 0.12], neckR: [0.09, 0.1], head: [0.16, -0.02], headR: [0.11, 0.05],
     ears: [[-0.03, 0.08, -0.04, -0.12, 0.5, -0.07, 0.045, 0.02], [-0.03, 0.08, 0.04, -0.1, 0.48, 0.08, 0.045, 0.02]], legZ: 0.1, leg: [0.17, 0.2], legR: [0.07, 0.05, 0.03],
