@@ -264,7 +264,80 @@ function centaur(p) {
     return S;
   };
 }
-// 사물 별자리: 별 배치를 그대로 깎아 만든, 천천히 돌며 떠 있는 빛의 유물
+// 사물 별자리: 그 별자리가 뜻하는 물건(거문고·잔·화살·제단…)을 빛으로 빚고, 안에 실제 별 배치를 품은 채 천천히 돌며 떠 있는 유물
+// 모양은 대략 높이 1 안에서 (x 좌우, y 위아래, z 앞뒤)로 그린다. 없는 것은 별 배치를 그대로 깎아 만든다.
+const arc = (S, cx, cy, r, a0, a1, n, rad, z = 0, w = 1, k) => {
+  let prev = null;
+  for (let i = 0; i <= n; i++) { const a = a0 + (a1 - a0) * i / n; const q = [cx + Math.cos(a) * r, cy + Math.sin(a) * r, z]; if (prev) S.push([prev, q, rad, rad, w, k]); prev = q; }
+};
+const OBJ = {
+  // 거문고: 아래 울림통, 양쪽으로 휘어 오르는 두 팔, 위 가로대, 가는 현 네 줄
+  lyre: (S, t) => {
+    S.push([[0, -0.42, 0], [0, -0.3, 0], 0.17, 0.2, 1, 2]);
+    for (const sx of [-1, 1]) {
+      S.push([[sx * 0.12, -0.34, 0], [sx * 0.3, -0.12, 0], 0.06, 0.05, 1, 2], [[sx * 0.3, -0.12, 0], [sx * 0.27, 0.15, 0], 0.05, 0.045, 1, 2],
+        [[sx * 0.27, 0.15, 0], [sx * 0.33, 0.38, 0], 0.045, 0.035, 1, 2], [[sx * 0.33, 0.38, 0], [sx * 0.42, 0.44, 0], 0.035, 0.02, 1, 2]);
+    }
+    S.push([[-0.31, 0.3, 0], [0.31, 0.3, 0], 0.03, 0.03, 1, 2]);
+    for (let i = 0; i < 4; i++) { const x = -0.12 + i * 0.08; S.push([[x, -0.3, 0], [x, 0.3, 0], 0.008, 0.008, 0.6, 0.3]); }
+  },
+  // 잔: 둥근 받침, 가는 대, 위로 벌어지는 잔
+  cup: (S) => {
+    // 둥근 구는 납작한 판이 못 되므로, 받침과 잔 테두리는 고리로 빚는다
+    const ring = (y, r, rad, n) => { let pv = null; for (let i = 0; i <= n; i++) { const a = i / n * Math.PI * 2; const q = [Math.cos(a) * r, y, Math.sin(a) * r]; if (pv) S.push([pv, q, rad, rad, 1, 1.2]); pv = q; } };
+    ring(-0.45, 0.15, 0.03, 7);
+    S.push([[0, -0.44, 0], [0, -0.1, 0], 0.03, 0.035, 1, 1.5], [[0, -0.12, 0], [0, 0.1, 0], 0.04, 0.17, 1, 1.5]);
+    ring(0.3, 0.24, 0.025, 9);
+    for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2 + 0.3; S.push([[Math.cos(a) * 0.12, 0.08, Math.sin(a) * 0.12], [Math.cos(a) * 0.24, 0.3, Math.sin(a) * 0.24], 0.03, 0.022, 0.8, 1.5]); }
+  },
+  // 화살: 긴 화살대, 날카로운 촉, 뒤쪽 깃 넉 장
+  arrow: (S, t) => {
+    S.push([[-0.5, 0, 0], [0.32, 0, 0], 0.04, 0.04, 1, 2], [[0.28, 0, 0], [0.55, 0, 0], 0.11, 0.004, 1, 2]);
+    for (const [dy, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) S.push([[-0.26, 0, 0], [-0.5, dy * 0.13, dz * 0.13], 0.04, 0.015, 0.7, 2]);
+  },
+  // 제단: 굵은 돌기둥, 위아래 판, 위로 흔들리며 오르는 불꽃
+  altar: (S, t) => {
+    // 네 기둥과 위아래 테두리로 된 돌 제단, 그 위로 흔들리며 오르는 불꽃
+    const C = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, z]) => [x * 0.2, z * 0.2]);
+    for (let i = 0; i < 4; i++) {
+      const [x, z] = C[i], [x2, z2] = C[(i + 1) % 4];
+      S.push([[x, -0.45, z], [x, -0.06, z], 0.05, 0.05, 1, 1], [[x, -0.06, z], [x2, -0.06, z2], 0.045, 0.045, 1, 1], [[x, -0.45, z], [x2, -0.45, z2], 0.04, 0.04, 1, 1]);
+    }
+    for (let i = 0; i < 3; i++) { const ph = t * 4 + i * 2.1, x = (i - 1) * 0.09; S.push([[x, -0.04, 0], [x + Math.sin(ph) * 0.05, 0.3 + 0.06 * Math.sin(ph * 1.3) - Math.abs(i - 1) * 0.1, 0], 0.08, 0.004, 0.8, 3]); }
+  },
+  // 왕관: 둥근 고리와 위로 솟은 뾰족 장식
+  crown: (S) => {
+    const n = 9; let prev = null;
+    for (let i = 0; i <= n; i++) { const a = i / n * Math.PI * 2; const q = [Math.cos(a) * 0.32, -0.15, Math.sin(a) * 0.32]; if (prev) S.push([prev, q, 0.05, 0.05, 1, 2]); prev = q; }
+    for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2; S.push([[Math.cos(a) * 0.32, -0.12, Math.sin(a) * 0.32], [Math.cos(a) * 0.3, 0.12 + (i % 2) * 0.06, Math.sin(a) * 0.3], 0.04, 0.008, 1, 2]); }
+  },
+  // 천칭: 가운데 기둥, 가로대, 줄에 매달려 흔들리는 두 접시
+  scales: (S, t) => {
+    const tl = Math.sin(t * 0.8) * 0.12;
+    S.push([[0, -0.46, 0], [0, -0.42, 0], 0.18, 0.15, 1, 1.5], [[0, -0.42, 0], [0, 0.36, 0], 0.035, 0.03, 1, 2], [[0, 0.36, 0], [0, 0.44, 0], 0.04, 0.005, 1, 2]);
+    const L = [-0.4, 0.3 - tl], R = [0.4, 0.3 + tl];
+    S.push([[L[0], L[1], 0], [R[0], R[1], 0], 0.025, 0.025, 1, 2]);
+    for (const e of [L, R]) {
+      const py = e[1] - 0.42;
+      S.push([[e[0], e[1], 0], [e[0] - 0.1, py, 0], 0.006, 0.006, 0.6, 0.5], [[e[0], e[1], 0], [e[0] + 0.1, py, 0], 0.006, 0.006, 0.6, 0.5],
+        [[e[0], py - 0.03, 0], [e[0], py, 0], 0.05, 0.15, 1, 2]);
+    }
+  },
+  // 방패: 두툼한 둥근 판과 가운데 돌기
+  shield: (S) => {
+    arc(S, 0, 0, 0.36, 0, Math.PI * 2, 12, 0.04, 0, 1, 1.5);
+    S.push([[-0.34, 0, 0], [0.34, 0, 0], 0.025, 0.025, 1, 1.5], [[0, -0.34, 0], [0, 0.34, 0], 0.025, 0.025, 1, 1.5], [[0, 0, -0.02], [0, 0, 0.06], 0.09, 0.03, 1, 2]);
+  },
+  // 십자: 세로대와 가로대
+  cross: (S) => { S.push([[0, -0.46, 0], [0, 0.46, 0], 0.05, 0.05, 1, 2], [[-0.3, 0.14, 0], [0.3, 0.14, 0], 0.05, 0.05, 1, 2]); },
+  // 컴퍼스·직각자처럼 두 다리로 된 도구
+  compass: (S) => { S.push([[0, 0.4, 0], [-0.22, -0.44, 0], 0.035, 0.012, 1, 2], [[0, 0.4, 0], [0.22, -0.44, 0], 0.035, 0.012, 1, 2], [[0, 0.4, 0], [0, 0.48, 0], 0.05, 0.04, 1, 2]); },
+  square: (S) => { S.push([[-0.3, -0.4, 0], [-0.3, 0.42, 0], 0.045, 0.045, 1, 1.5], [[-0.3, -0.4, 0], [0.36, -0.4, 0], 0.045, 0.045, 1, 1.5]); },
+  // 삼각형
+  triangle: (S) => { const P = [[0, 0.42, 0], [-0.4, -0.3, 0], [0.4, -0.3, 0]]; for (let i = 0; i < 3; i++) S.push([P[i], P[(i + 1) % 3], 0.05, 0.05, 1, 2]); },
+};
+const OBJ_OF = { Lyr: 'lyre', Crt: 'cup', Sge: 'arrow', Ara: 'altar', For: 'altar', CrB: 'crown', CrA: 'crown', Lib: 'scales', Sct: 'shield', Cru: 'cross',
+  Cir: 'compass', Nor: 'square', TrA: 'triangle', Tri: 'triangle' };
 function relic(con) {
   const loc = con.stars.map((id) => STARS[id].local.clone().normalize());
   const c = loc.reduce((a, v) => a.add(v), new THREE.Vector3()).normalize();
@@ -274,13 +347,21 @@ function relic(con) {
   const cx = (Math.max(...xs) + Math.min(...xs)) / 2, cy = (Math.max(...ys) + Math.min(...ys)) / 2;
   const sc = 1 / Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 1e-3);
   const P = Object.fromEntries(con.stars.map((id, i) => [id, [(p2[i][0] - cx) * sc, (p2[i][1] - cy) * sc]]));
+  const obj = OBJ[OBJ_OF[con.id]];
   return (A) => {
     const S = []; const spin = A.t * 0.35; const y0 = 0.75 + Math.sin(A.t * 0.9) * 0.06;
-    const tw = (x, y) => V(Math.cos(spin) * x, y0 + y, Math.sin(spin) * x);
-    for (const [a, b] of con.lines) { const pa = P[a], pb = P[b]; S.push([tw(pa[0], pa[1]), tw(pb[0], pb[1]), 0.045, 0.045, 1]); }
-    for (const id of con.stars) { const q = P[id]; const v = tw(q[0], q[1]); S.push([v, V(v.x, v.y + 0.001, v.z), 0.07, 0.07, 1.3]); }
+    const cs = Math.cos(spin), sn = Math.sin(spin);
+    const tw = (x, y, z = 0) => V(cs * x - sn * z, y0 + y, sn * x + cs * z);
+    if (obj) {
+      // 물건의 몸 (몸속 별과 금빛 선은 _placeStars가 실제 배치대로 얹는다)
+      const O = []; obj(O, A.t);
+      for (const o of O) S.push([tw(...o[0]), tw(...o[1]), o[2], o[3], o[4], o[5]]);
+    } else {
+      for (const [a, b] of con.lines) { const pa = P[a], pb = P[b]; S.push([tw(pa[0], pa[1]), tw(pb[0], pb[1]), 0.045, 0.045, 1]); }
+      for (const id of con.stars) { const q = P[id]; const v = tw(q[0], q[1]); S.push([v, V(v.x, v.y + 0.001, v.z), 0.07, 0.07, 1.3]); }
+    }
     S.push([V(0, 0.05, 0), V(0, y0 - 0.45, 0), 0.01, 0.06, 0.25]); // 아래로 흐르는 빛줄기
-    return S;
+    return S.slice(0, 48);
   };
 }
 const HORSE = { hoof: true, hip: [-0.45, 0.92], sh: [0.35, 0.98], torso: [0.19, 0.22], belly: 0.03, neck: [0.2, 0.36], neckR: [0.12, 0.08], head: [0.24, -0.14], headR: [0.09, 0.05],
