@@ -197,7 +197,7 @@ export class World {
           transformed.z += k * 0.12 * sin(uTime * 1.9 + ip.z * 0.5) * uWind;
           vH = uv.y;`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vH;')
-        .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= mix(0.25, 1.25, vH);');
+        .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= mix(0.3, 1.5, vH);');
     };
     const mesh = new THREE.InstancedMesh(blade, mat, N);
     const rnd = mulberry(42);
@@ -256,11 +256,11 @@ export class World {
                      mix(mix(rh(i+vec3(0,0,1)),rh(i+vec3(1,0,1)),f.x), mix(rh(i+vec3(0,1,1)),rh(i+vec3(1,1,1)),f.x),f.y), f.z); }`)
         .replace('#include <color_fragment>', `#include <color_fragment>
           float g1 = rn(vOp * 2.0) * 0.5 + rn(vOp * 6.0) * 0.3 + rn(vOp * 19.0) * 0.2;
-          vec3 stone = mix(vec3(0.20, 0.20, 0.21), vec3(0.42, 0.41, 0.39), g1);
+          vec3 stone = mix(vec3(0.075, 0.075, 0.08), vec3(0.2, 0.195, 0.185), g1);
           float lich = smoothstep(0.62, 0.72, rn(vOp * 4.5 + 7.0)) * 0.6;
-          stone = mix(stone, vec3(0.42, 0.44, 0.33), lich);
+          stone = mix(stone, vec3(0.2, 0.21, 0.16), lich * 0.7);
           float moss = smoothstep(0.45, 0.85, vWn.y) * smoothstep(0.35, 0.6, rn(vOp * 1.3 + 3.0));
-          stone = mix(stone, vec3(0.10, 0.14, 0.07), moss * 0.85);
+          stone = mix(stone, vec3(0.04, 0.06, 0.03), moss * 0.9);
           float crev = smoothstep(0.32, 0.18, rn(vOp * 3.0 + 11.0));
           diffuseColor.rgb = stone * (1.0 - crev * 0.5);`)
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = 0.82 + 0.16 * rn(vOp * 8.0);');
@@ -278,7 +278,7 @@ export class World {
         const sc = Math.min(maxS, (0.25 + Math.pow(rnd(), 3) * 3.2) * (1 + r * 0.004));
         q.setFromEuler(new THREE.Euler((rnd() - 0.5) * 0.3, rnd() * 6.28, (rnd() - 0.5) * 0.3));
         s.set(sc * (0.85 + rnd() * 0.4), sc, sc * (0.85 + rnd() * 0.4));
-        m4.compose(v.set(x, terrainH(x, z) - sc * 0.12, z), q, s);
+        m4.compose(v.set(x, terrainH(x, z) - sc * 0.3, z), q, s);
         mesh.setMatrixAt(i, m4);
       }
       this.scene.add(mesh);

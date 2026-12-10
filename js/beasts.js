@@ -5,6 +5,7 @@ import { clamp } from './util.js';
 import { STARS } from './data.js';
 
 const V = (x, y, z = 0) => new THREE.Vector3(x, y, z);
+const tmpM = new THREE.Matrix4();
 const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3(), tmpU = new THREE.Vector3(), tmpW = new THREE.Vector3(), UP = V(0, 1, 0);
 
 // 2D 관절 회전 (앞=x, 위=y). 각도 0 = 아래로 뻗음
@@ -22,10 +23,14 @@ function quadruped(p) {
     const mid = hip.clone().lerp(sh, 0.5); mid.y -= p.belly || 0;
     S.push([hip.clone().lerp(sh, 0.15), mid, p.torso[0] * 0.9 * br, p.torso[1] * 0.95 * br, 0.6]);
     const headDip = atk * (p.headDip || 0.1);
+    // 깊은 가슴 (어깨 아래로 내려온 흉곽)
+    S.push([V(sh.x - 0.1, sh.y - 0.02, 0), V(sh.x + 0.04, sh.y - p.torso[1] * 0.35, 0), p.torso[1] * 0.92 * br, p.torso[1] * 0.7 * br, 0.8]);
     const neckTop = V(sh.x + p.neck[0], sh.y + p.neck[1] - headDip, 0);
     S.push([sh, neckTop, p.neckR[0], p.neckR[1], 0.9]);
     const snout = V(neckTop.x + p.head[0], neckTop.y + p.head[1] - headDip * 0.5, 0);
-    S.push([neckTop, snout, p.headR[0], p.headR[1], 1.2]);
+    // 머리뼈(둥근 정수리) + 주둥이
+    S.push([neckTop, neckTop.clone().lerp(snout, 0.3), p.headR[0] * 1.08, p.headR[0] * 0.95, 1.2]);
+    S.push([neckTop.clone().lerp(snout, 0.25), snout, p.headR[0] * 0.8, p.headR[1], 1.2]);
     for (const e of p.ears || []) S.push([V(neckTop.x + e[0], neckTop.y + e[1], e[2]), V(neckTop.x + e[3], neckTop.y + e[4], e[5]), e[6], e[7], 0.8]);
     for (const h of p.horns || []) {
       const b = V(neckTop.x + h[0], neckTop.y + h[1], h[2]);
@@ -52,8 +57,12 @@ function quadruped(p) {
       const k = limb(new THREE.Vector3(), j, p.leg[0], a1);
       const f = limb(new THREE.Vector3(), k, p.leg[1], a2);
       S.push([j, k, p.legR[0], p.legR[1], 0.7], [k, f, p.legR[1], p.legR[2], 0.6]);
+      // 허벅지·어깨 근육 덩어리와 발
+      if (!front) S.push([V(j.x + 0.04, j.y + 0.06, z * 0.8), j.clone().lerp(k, 0.55), p.legR[0] * 1.55, p.legR[0] * 1.05, 0.65]);
+      else S.push([V(j.x - 0.02, j.y + 0.1, z * 0.8), j.clone().lerp(k, 0.45), p.legR[0] * 1.25, p.legR[0] * 0.95, 0.65]);
+      S.push([f, V(f.x + (p.hoof ? 0.02 : p.leg[1] * 0.2), f.y - 0.005, f.z), p.legR[2] * (p.hoof ? 1.25 : 1.15), p.legR[2] * (p.hoof ? 1.1 : 0.85), 0.55]);
     });
-    if (p.mane) S.push([V(sh.x - 0.02, sh.y + 0.05, 0), V(neckTop.x - 0.02, neckTop.y + 0.02, 0), p.mane, p.mane * 0.8, 0.9]);
+    if (p.mane) { S.push([V(sh.x - 0.04, sh.y + 0.1, 0), V(neckTop.x - 0.05, neckTop.y + 0.04, 0), p.mane * 0.85, p.mane * 1.05, 0.9]); S.push([V(neckTop.x - 0.04, neckTop.y - 0.12, 0), V(neckTop.x - 0.02, neckTop.y + 0.1, 0), p.mane * 0.95, p.mane * 0.9, 0.9]); }
     if (p.wings) wingPair(S, V(sh.x - 0.05, sh.y + 0.08, 0), A, p.wings, 1);
     // 꼬리
     if (p.tail) {
@@ -77,7 +86,10 @@ function biped(p) {
     const pelvis = V(0, 0.98 + bob, z0), chest = V(0.02 + atk * 0.06, 1.42 + bob, z0), neck = V(0.03 + atk * 0.08, 1.6 + bob, z0), head = V(0.04 + atk * 0.1, 1.76 + bob, z0);
     S.push([pelvis, chest, p.waist * br, p.chest * br, 1]);
     S.push([chest, neck, 0.07, 0.06, 0.8]);
-    S.push([neck, head, 0.1, 0.11, 1.2]);
+    S.push([neck, head, 0.085, 0.105, 1.2]);
+    S.push([head, V(head.x + 0.06, head.y - 0.07, z0), 0.075, 0.055, 1.1]);
+    S.push([V(chest.x - 0.01, 1.47 + bob, z0 - 0.19), V(chest.x - 0.01, 1.47 + bob, z0 + 0.19), 0.075, 0.075, 0.8]);
+    S.push([V(0, 0.97 + bob, z0 - 0.1), V(0, 0.97 + bob, z0 + 0.1), p.waist * 0.85, p.waist * 0.85, 0.8]);
     if (p.cape) S.push([V(-0.08, 1.52 + bob, z0), V(-0.28 - mv * 0.2, 0.55, z0), 0.2, 0.3, 0.45]);
     if (p.robe) S.push([V(0, 1.02, z0), V(0.03, 0.05, z0), 0.16, 0.46, 0.75]);
     if (p.crown) for (let i = -2; i <= 2; i++) S.push([V(0.04, 1.86, z0 + i * 0.04), V(0.04, 1.97 + (i % 2 ? 0 : 0.04), z0 + i * 0.045), 0.015, 0.006, 1.6]);
@@ -108,7 +120,7 @@ function biped(p) {
       const hand = limb(new THREE.Vector3(), elbow, 0.3, a2);
       S.push([shJ, elbow, 0.06, 0.05, 0.7], [elbow, hand, 0.05, 0.035, 0.7]);
       if (side > 0 && p.club) { const tip = limb(new THREE.Vector3(), hand, 0.75, a2 + 0.2); S.push([hand, tip, 0.04, 0.085, 1.3]); }
-      if (side < 0 && p.shield) S.push([V(hand.x + 0.05, hand.y + 0.25, hand.z - 0.05), V(hand.x + 0.05, hand.y - 0.3, hand.z - 0.05), 0.2, 0.18, 0.55]);
+      if (side < 0 && p.shield) S.push([V(hand.x + 0.06, hand.y + 0.1, hand.z - 0.06), V(hand.x + 0.06, hand.y - 0.12, hand.z - 0.06), 0.15, 0.15, 0.55]);
       if (side < 0 && p.lyre) S.push([hand, V(hand.x + 0.1, hand.y + 0.25, hand.z), 0.05, 0.08, 1.2]);
     }
     return S;
@@ -252,18 +264,18 @@ function relic(con) {
     return S;
   };
 }
-const HORSE = { hip: [-0.45, 0.92], sh: [0.35, 0.98], torso: [0.19, 0.22], belly: 0.03, neck: [0.2, 0.36], neckR: [0.12, 0.08], head: [0.24, -0.14], headR: [0.09, 0.05],
+const HORSE = { hoof: true, hip: [-0.45, 0.92], sh: [0.35, 0.98], torso: [0.19, 0.22], belly: 0.03, neck: [0.2, 0.36], neckR: [0.12, 0.08], head: [0.24, -0.14], headR: [0.09, 0.05],
   ears: [[0.0, 0.05, -0.04, -0.02, 0.14, -0.05, 0.025, 0.01], [0.0, 0.05, 0.04, -0.02, 0.14, 0.05, 0.025, 0.01]], legZ: 0.12, leg: [0.46, 0.46], legR: [0.08, 0.05, 0.035],
   tail: [0.16, -0.2, 0.1, -0.3], tailR: [0.05, 0.04, 0.02], tailSpeed: 2, lunge: 0.2, headDip: 0.15, mane: 0.07 };
 
 const RIGS = {
-  bear: quadruped({ hip: [-0.48, 0.56], sh: [0.34, 0.64], torso: [0.27, 0.31], belly: 0.04, neck: [0.2, 0.04], neckR: [0.2, 0.15], head: [0.24, -0.04], headR: [0.15, 0.07],
+  bear: quadruped({ hip: [-0.48, 0.56], sh: [0.34, 0.64], torso: [0.27, 0.31], belly: 0.04, neck: [0.22, 0.05], neckR: [0.18, 0.13], head: [0.28, -0.08], headR: [0.15, 0.06],
     ears: [[0.02, 0.12, -0.08, 0.0, 0.2, -0.09, 0.05, 0.03], [0.02, 0.12, 0.08, 0.0, 0.2, 0.09, 0.05, 0.03]], legZ: 0.17, leg: [0.3, 0.27], legR: [0.13, 0.1, 0.085],
     tail: [0.08, 0.04, 0.04, -0.02], tailR: [0.05, 0.04, 0.02], lunge: 0.12, stomp: true, headDip: 0.08 }),
   dog: quadruped({ hip: [-0.42, 0.62], sh: [0.3, 0.66], torso: [0.14, 0.19], belly: 0.06, neck: [0.17, 0.22], neckR: [0.11, 0.08], head: [0.27, -0.05], headR: [0.09, 0.035],
     ears: [[-0.02, 0.06, -0.05, -0.04, 0.2, -0.06, 0.035, 0.01], [-0.02, 0.06, 0.05, -0.04, 0.2, 0.06, 0.035, 0.01]], legZ: 0.1, leg: [0.33, 0.32], legR: [0.07, 0.05, 0.035],
     tail: [0.22, 0.12, 0.2, 0.06], tailR: [0.045, 0.03, 0.012], tailSpeed: 6, lunge: 0.22, headDip: 0.14 }),
-  bull: quadruped({ hip: [-0.5, 0.62], sh: [0.34, 0.7], torso: [0.27, 0.32], belly: 0.08, neck: [0.2, -0.02], neckR: [0.24, 0.17], head: [0.2, -0.17], headR: [0.14, 0.1],
+  bull: quadruped({ hoof: true, hip: [-0.5, 0.62], sh: [0.34, 0.7], torso: [0.27, 0.32], belly: 0.08, neck: [0.2, -0.02], neckR: [0.24, 0.17], head: [0.2, -0.17], headR: [0.14, 0.1],
     ears: [[-0.02, 0.04, -0.12, -0.04, 0.05, -0.22, 0.04, 0.02], [-0.02, 0.04, 0.12, -0.04, 0.05, 0.22, 0.04, 0.02]],
     horns: [[0.0, 0.08, -0.1, 0.02, 0.18, -0.3, 0.14, 0.32, -0.26], [0.0, 0.08, 0.1, 0.02, 0.18, 0.3, 0.14, 0.32, 0.26]],
     legZ: 0.17, leg: [0.32, 0.3], legR: [0.11, 0.08, 0.06], tail: [0.05, -0.2, 0.03, -0.25], tailR: [0.03, 0.02, 0.03], lunge: 0.3, headDip: 0.2 }),
@@ -276,16 +288,16 @@ const RIGS = {
   perseus: biped({ waist: 0.14, chest: 0.19, club: true, shield: true, cape: true }),
   charioteer: biped({ waist: 0.14, chest: 0.18, armOut: 0.5, cape: true }),
   king: biped({ waist: 0.15, chest: 0.19, robe: true, crown: true, armOut: 0.2 }),
-  lion: quadruped({ hip: [-0.45, 0.6], sh: [0.32, 0.66], torso: [0.2, 0.25], belly: 0.03, neck: [0.16, 0.14], neckR: [0.2, 0.16], head: [0.2, -0.06], headR: [0.12, 0.07],
+  lion: quadruped({ hip: [-0.45, 0.6], sh: [0.32, 0.66], torso: [0.19, 0.24], belly: 0.03, neck: [0.2, 0.18], neckR: [0.17, 0.13], head: [0.24, -0.07], headR: [0.14, 0.075],
     ears: [[0.0, 0.08, -0.07, -0.02, 0.14, -0.08, 0.03, 0.02], [0.0, 0.08, 0.07, -0.02, 0.14, 0.08, 0.03, 0.02]], legZ: 0.13, leg: [0.32, 0.3], legR: [0.1, 0.075, 0.055],
-    tail: [0.25, -0.05, 0.25, 0.05], tailR: [0.035, 0.03, 0.05], tailSpeed: 2, lunge: 0.22, headDip: 0.1, mane: 0.24, stomp: true }),
+    tail: [0.25, -0.12, 0.25, 0.0], tailR: [0.03, 0.022, 0.05], tailSpeed: 2, lunge: 0.22, headDip: 0.1, mane: 0.2, stomp: true }),
   wolf: quadruped({ hip: [-0.42, 0.62], sh: [0.3, 0.66], torso: [0.15, 0.2], belly: 0.06, neck: [0.17, 0.2], neckR: [0.12, 0.08], head: [0.25, -0.06], headR: [0.09, 0.03],
     ears: [[-0.02, 0.06, -0.05, -0.03, 0.18, -0.06, 0.035, 0.01], [-0.02, 0.06, 0.05, -0.03, 0.18, 0.06, 0.035, 0.01]], legZ: 0.1, leg: [0.33, 0.32], legR: [0.07, 0.05, 0.035],
     tail: [0.25, -0.12, 0.2, -0.05], tailR: [0.07, 0.08, 0.03], tailSpeed: 3, lunge: 0.22, headDip: 0.14 }),
   horse: quadruped(HORSE),
   pegasus: quadruped({ ...HORSE, wings: 1.3 }),
   unicorn: quadruped({ ...HORSE, horns: [[0.06, 0.06, 0, 0.14, 0.2, 0, 0.22, 0.36, 0]] }),
-  goat: quadruped({ hip: [-0.36, 0.55], sh: [0.28, 0.6], torso: [0.15, 0.19], belly: 0.04, neck: [0.14, 0.2], neckR: [0.1, 0.07], head: [0.18, -0.1], headR: [0.08, 0.04],
+  goat: quadruped({ hoof: true, hip: [-0.36, 0.55], sh: [0.28, 0.6], torso: [0.15, 0.19], belly: 0.04, neck: [0.14, 0.2], neckR: [0.1, 0.07], head: [0.18, -0.1], headR: [0.08, 0.04],
     ears: [[0.0, 0.03, -0.06, -0.06, 0.0, -0.13, 0.025, 0.01], [0.0, 0.03, 0.06, -0.06, 0.0, 0.13, 0.025, 0.01]],
     horns: [[0.0, 0.07, -0.05, -0.1, 0.22, -0.12, -0.2, 0.05, -0.16], [0.0, 0.07, 0.05, -0.1, 0.22, 0.12, -0.2, 0.05, 0.16]],
     legZ: 0.1, leg: [0.3, 0.28], legR: [0.06, 0.045, 0.03], tail: [0.06, 0.08, 0.03, 0.04], tailR: [0.03, 0.02, 0.01], lunge: 0.28, headDip: 0.2 }),
@@ -424,6 +436,117 @@ function innerStarMaterial() {
   });
 }
 
+// ---------- 빛의 몸 2: 마디들을 부드럽게 녹여 붙인 하나의 매끈한 형체를 광선 추적으로 그림
+// (관을 겹쳐 그리면 풍선 인형처럼 보여서, 거리장(SDF)을 부드럽게 합쳐 살결이 이어지게 함)
+const MAXSEG = 48;
+const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
+function lightBodyMaterial() {
+  const arr = (n) => Array.from({ length: n }, () => new THREE.Vector3());
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uA: { value: arr(MAXSEG) }, uB: { value: arr(MAXSEG) }, uR: { value: arr(MAXSEG) }, uN: { value: 0 },
+      uCen: { value: new THREE.Vector3() }, uExt: { value: new THREE.Vector3(1, 1, 1) }, uWorld: { value: new THREE.Matrix4() },
+      uCam: { value: new THREE.Vector3() }, uPad: { value: 0.1 }, uVP: { value: new THREE.Matrix4() }, uK: { value: 0.07 }, uAlpha: { value: 0 }, uBright: { value: 1 }, uTime: { value: 0 }, uHurt: { value: 0 },
+      uWarm: { value: new THREE.Color(1.0, 0.9, 0.72) }, uCool: { value: new THREE.Color(0.62, 0.78, 1.0) },
+    },
+    vertexShader: /* glsl */`
+      uniform vec3 uCen, uExt; uniform mat4 uWorld;
+      varying vec3 vRig;
+      void main(){
+        vRig = uCen + position * uExt;
+        gl_Position = projectionMatrix * viewMatrix * uWorld * vec4(vRig, 1.0);
+      }`,
+    fragmentShader: /* glsl */`
+      #define MAXSEG ${MAXSEG}
+      uniform vec3 uA[MAXSEG]; uniform vec3 uB[MAXSEG]; uniform vec3 uR[MAXSEG]; uniform int uN;
+      uniform vec3 uCen, uExt, uCam; uniform mat4 uWorld, uVP; uniform float uPad, uK, uAlpha, uBright, uTime, uHurt;
+      uniform vec3 uWarm, uCool;
+      varying vec3 vRig;
+      float sdRC(vec3 p, vec3 a, vec3 b, float r1, float r2){
+        vec3 ba = b - a; float l2 = dot(ba, ba);
+        if (l2 < 1e-6) return length(p - a) - max(r1, r2);
+        float rr = r1 - r2; float a2 = l2 - rr * rr; float il2 = 1.0 / l2;
+        vec3 pa = p - a; float y = dot(pa, ba); float z = y - l2;
+        vec3 xv = pa * l2 - ba * y; float x2 = dot(xv, xv);
+        float y2 = y * y * l2; float z2 = z * z * l2;
+        float k = sign(rr) * rr * rr * x2;
+        if (sign(z) * a2 * z2 > k) return sqrt(x2 + z2) * il2 - r2;
+        if (sign(y) * a2 * y2 < k) return sqrt(x2 + y2) * il2 - r1;
+        return (sqrt(x2 * a2 * il2) + y * rr) * il2 - r1;
+      }
+      float smin(float a, float b, float k){ float h = max(k - abs(a - b), 0.0) / k; return min(a, b) - h * h * k * 0.25; }
+      float map(vec3 p){
+        float d = 1e5;
+        for (int i = 0; i < MAXSEG; i++) {
+          if (i >= uN) break;
+          d = smin(d, sdRC(p, uA[i], uB[i], uR[i].x, uR[i].y), uK);
+        }
+        return d;
+      }
+      float h3(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+      float n3(vec3 x){ vec3 i = floor(x); vec3 f = fract(x); f = f*f*(3.0-2.0*f);
+        return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x), mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),
+                   mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x), mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y), f.z); }
+      vec2 box(vec3 ro, vec3 rd, vec3 bmin, vec3 bmax){
+        vec3 inv = 1.0 / rd; vec3 t0 = (bmin - ro) * inv, t1 = (bmax - ro) * inv;
+        vec3 tmin = min(t0, t1), tmax = max(t0, t1);
+        return vec2(max(max(tmin.x, tmin.y), tmin.z), min(min(tmax.x, tmax.y), tmax.z));
+      }
+      void main(){
+        vec3 ro = uCam; vec3 rd = normalize(vRig - uCam);
+        vec2 tb = box(ro, rd, uCen - uExt * 0.5, uCen + uExt * 0.5);
+        float t = max(tb.x, 0.0), tEnd = tb.y;
+        float minD = 1e5, tMin = t; bool hit = false;
+        float eps = 0.0025;
+        for (int i = 0; i < 56; i++) {
+          vec3 p = ro + rd * t; float d = map(p);
+          if (d < minD) { minD = d; tMin = t; }
+          if (d < eps) { hit = true; break; }
+          t += max(d * 0.9, 0.004);
+          if (t > tEnd) break;
+        }
+        vec3 col = vec3(0.0); vec3 pHit;
+        float flowT = uTime * 0.55;
+        if (hit) {
+          pHit = ro + rd * t;
+          vec2 e = vec2(0.003, -0.003);
+          vec3 n = normalize(e.xyy * map(pHit + e.xyy) + e.yyx * map(pHit + e.yyx) + e.yxy * map(pHit + e.yxy) + e.xxx * map(pHit + e.xxx));
+          float ndv = clamp(dot(n, -rd), 0.0, 1.0);
+          float fres = pow(1.0 - ndv, 2.6);
+          // 몸 안을 지나는 빛의 두께 (두꺼운 곳이 더 밝음 = 빛이 쌓임)
+          float thick = 0.0, st = 0.035;
+          vec3 q = pHit;
+          for (int j = 0; j < 14; j++) {
+            q += rd * st; float d = map(q);
+            if (d > 0.0) break;
+            vec3 w = q * 7.0 + vec3(0.0, -flowT * 2.0, flowT * 0.6);
+            float fl = n3(w) * 0.6 + n3(w * 2.2 + 5.0) * 0.4;
+            thick += st * (0.55 + 0.9 * fl * fl) * smoothstep(0.0, -0.05, d);
+          }
+          float body = 1.0 - exp(-thick * 4.5);
+          // 표면을 흐르는 빛결
+          vec3 w2 = pHit * 11.0 + vec3(flowT, -flowT * 1.6, 0.0);
+          float vein = smoothstep(0.55, 0.9, n3(w2) * 0.65 + n3(w2 * 2.7) * 0.35);
+          float fl2 = n3(pHit * 4.0 + vec3(0.0, -flowT, 0.0));
+          col = uWarm * (0.015 + body * (0.13 + 0.22 * fl2) + vein * 0.26 * (0.3 + body)) + uCool * fres * 1.05 + uWarm * pow(1.0 - ndv, 8.0) * 0.6;
+        } else {
+          pHit = ro + rd * tMin;
+        }
+        // 몸 둘레로 번지는 빛무리 (스치고 지나간 광선)
+        float hk = 26.0 / uK * 0.06;
+        float halo = hit ? 0.0 : max(0.0, exp(-max(minD, 0.0) * hk) - exp(-uPad * hk)) * 0.35;
+        col += mix(uWarm, uCool, 0.5) * halo;
+        col = mix(col, col * vec3(1.7, 0.5, 0.45), uHurt * 0.7);
+        col *= uAlpha * (0.45 + 0.4 * uBright);
+        if (max(col.r, max(col.g, col.b)) < 0.002) discard;
+        vec4 cp = uVP * uWorld * vec4(pHit, 1.0);
+        gl_FragDepth = clamp((cp.z / cp.w) * 0.5 + 0.5, 0.0, 1.0);
+        gl_FragColor = vec4(col, 1.0);
+      }`,
+    side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  });
+}
+
 // 등급 → 몸속 별 밝기
 const GRADE_BRIGHT = { 6: 0.16, 5: 0.28, 4: 0.48, 3: 0.75, 2: 1.15, 1: 1.7 };
 
@@ -458,20 +581,12 @@ export class BeastBody {
     this.points = new THREE.Points(g, this.mat);
     this.points.frustumCulled = false;
     this.group.add(this.points);
-    // 빛의 몸 부피
-    const nseg = rest.length;
-    const vg = new THREE.InstancedBufferGeometry();
-    vg.setIndex(CAPSULE.index.clone()); vg.setAttribute('position', CAPSULE.attributes.position.clone()); vg.setAttribute('normal', CAPSULE.attributes.normal.clone());
-    vg.setAttribute('aA', new THREE.InstancedBufferAttribute(new Float32Array(nseg * 3), 3));
-    vg.setAttribute('aB', new THREE.InstancedBufferAttribute(new Float32Array(nseg * 3), 3));
-    vg.setAttribute('aR', new THREE.InstancedBufferAttribute(new Float32Array(nseg * 2), 2));
-    vg.setAttribute('aW', new THREE.InstancedBufferAttribute(new Float32Array(nseg), 1));
-    vg.instanceCount = nseg;
-    this.volMat = volumeMaterial();
-    this.vol = new THREE.Mesh(vg, this.volMat);
+    // 빛의 몸 (하나로 이어진 매끈한 형체)
+    this.volMat = lightBodyMaterial();
+    this.vol = new THREE.Mesh(UNIT_BOX, this.volMat);
     this.vol.frustumCulled = false;
     this.vol.renderOrder = 4;
-    this.group.add(this.vol);
+    scene.add(this.vol);
     // 몸속 별: 하늘의 별자리 모양 그대로 몸에 배치
     this._placeStars(rest, stars);
     // 별자리 선 (몸속 별을 잇는 금빛 뼈대)
@@ -574,17 +689,27 @@ export class BeastBody {
     }
     g.attributes.position.needsUpdate = true;
     {
-      const vg = this.vol.geometry, VA = vg.attributes.aA.array, VB = vg.attributes.aB.array, VR = vg.attributes.aR.array, VW = vg.attributes.aW.array;
-      const n = Math.min(segs.length, vg.instanceCount);
-      const e = form < 1 ? clamp((form - 0.35) / 0.65, 0, 1) : 1;
+      const U = this.volMat.uniforms;
+      const n = Math.min(segs.length, MAXSEG);
+      const e = form < 1 ? clamp((form - 0.25) / 0.75, 0, 1) : 1;
       const lift = this.dissolve > 0 ? (this.dissolve * this.dissolve * 10) / this.size : 0;
+      const mn = new THREE.Vector3(Infinity, Infinity, Infinity), mx = new THREE.Vector3(-Infinity, -Infinity, -Infinity);
       for (let i = 0; i < n; i++) {
         const sg = segs[i];
-        VA[i * 3] = sg[0].x; VA[i * 3 + 1] = sg[0].y + lift; VA[i * 3 + 2] = sg[0].z;
-        VB[i * 3] = sg[1].x; VB[i * 3 + 1] = sg[1].y + lift; VB[i * 3 + 2] = sg[1].z;
-        VR[i * 2] = sg[2] * 0.92 * e; VR[i * 2 + 1] = sg[3] * 0.92 * e; VW[i] = sg[4];
+        U.uA.value[i].set(sg[0].x, sg[0].y + lift, sg[0].z);
+        U.uB.value[i].set(sg[1].x, sg[1].y + lift, sg[1].z);
+        const r0 = sg[2] * e, r1 = sg[3] * e;
+        U.uR.value[i].set(r0, r1, sg[4]);
+        for (const [pp, rr] of [[U.uA.value[i], r0], [U.uB.value[i], r1]]) {
+          mn.x = Math.min(mn.x, pp.x - rr); mn.y = Math.min(mn.y, pp.y - rr); mn.z = Math.min(mn.z, pp.z - rr);
+          mx.x = Math.max(mx.x, pp.x + rr); mx.y = Math.max(mx.y, pp.y + rr); mx.z = Math.max(mx.z, pp.z + rr);
+        }
       }
-      vg.attributes.aA.needsUpdate = vg.attributes.aB.needsUpdate = vg.attributes.aR.needsUpdate = vg.attributes.aW.needsUpdate = true;
+      U.uN.value = n;
+      const pad = 0.12 * this.h;
+      U.uCen.value.addVectors(mn, mx).multiplyScalar(0.5);
+      U.uExt.value.subVectors(mx, mn).addScalar(pad * 2);
+      U.uK.value = 0.035 * this.h; U.uPad.value = pad;
     }
     const SP = this.starPts.geometry.attributes.position.array;
     this.inner.forEach((s, i) => {
@@ -604,8 +729,12 @@ export class BeastBody {
     this.group.position.copy(st.pos);
     this.group.rotation.set(0, st.yaw, 0);
     this.group.scale.setScalar(this.size);
+    this.group.updateMatrixWorld(true);
+    this.volMat.uniforms.uWorld.value.copy(this.group.matrixWorld);
+    if (st.vp) this.volMat.uniforms.uVP.value.copy(st.vp);
+    if (st.cam) this.volMat.uniforms.uCam.value.copy(st.cam).applyMatrix4(tmpM.copy(this.group.matrixWorld).invert());
     const a = st.alpha * (0.45 + 0.55 * (st.hp ?? 1));
-    this.mat.uniforms.uAlpha.value = a;
+    this.mat.uniforms.uAlpha.value = a * 0.3;
     this.mat.uniforms.uBright.value = this.bright;
     this.mat.uniforms.uTime.value = t;
     this.mat.uniforms.uHurt.value = st.hurt || 0;
@@ -619,7 +748,7 @@ export class BeastBody {
     this.lineMat.opacity = st.alpha * 0.22;
     if (this.light) {
       this.light.position.set(st.pos.x, st.pos.y + this.h * 0.6 * this.size, st.pos.z);
-      this.light.intensity = st.alpha * (18 + 30 * this.bright) * (0.5 + 0.5 * (st.hp ?? 1));
+      this.light.intensity = st.alpha * (8 + 14 * this.bright) * (0.5 + 0.5 * (st.hp ?? 1));
       this.light.distance = 26 * this.scaleK;
     }
   }
@@ -628,6 +757,6 @@ export class BeastBody {
     if (this.light) this.light.intensity = 0;
     this.scene.remove(this.group);
     this.points.geometry.dispose(); this.starPts.geometry.dispose(); this.lines.geometry.dispose();
-    this.mat.dispose(); this.starMat.dispose(); this.lineMat.dispose(); this.vol.geometry.dispose(); this.volMat.dispose();
+    this.mat.dispose(); this.starMat.dispose(); this.lineMat.dispose(); this.scene.remove(this.vol); this.volMat.dispose();
   }
 }

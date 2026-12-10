@@ -41,7 +41,7 @@ const audio = new Audio();
 
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.8, 0.55, 0.2);
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.65, 0.42, 0.42);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
@@ -746,6 +746,7 @@ function drawChart(cv) {
 
 // ---------- 매 프레임
 const clock = new THREE.Clock();
+const VP = new THREE.Matrix4();
 let T = 0;
 // 느린 기기에서는 해상도를 조금씩 낮춤
 const perf = { acc: 0, n: 0, px: PR, min: Q.high ? 0.75 : 0.6 };
@@ -760,8 +761,10 @@ function adaptRes(dt) {
 }
 function frame() {
   requestAnimationFrame(frame);
-  const rawDt = clock.getDelta();
-  const dt = Math.min(rawDt, 0.05 * G.speed) ;
+  step(clock.getDelta(), true);
+}
+function step(rawDt, doRender) {
+  const dt = G.fixedDt || Math.min(rawDt, 0.05 * G.speed);
   if (G.state === 'play' && !document.hidden) adaptRes(rawDt);
   T += dt;
   // 시점 복귀 애니메이션
@@ -865,7 +868,9 @@ function frame() {
     }
   } else lab.classList.remove('show');
   // 신수 몸
+  camera.updateMatrixWorld(); VP.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
   for (const b of G.beasts) {
+    if (b.pin) { b.x = b.pin.x; b.z = b.pin.z; b.y = terrainH(b.x, b.z); b.yaw = b.pin.yaw; b.move = b.pin.move || 0; }
     const formT = b.born - b.landAt;
     if (formT > 0 && !b.landed) {
       b.landed = true;
@@ -875,7 +880,7 @@ function frame() {
     b.body.form = clamp(formT / 1.3, 0, 1);
     b.body.dissolve = b.alive ? 0 : clamp(b.dissolveT / 2.2, 0, 1);
     const alpha = b.alive ? clamp(formT * 2, 0, 1) : 1 - clamp(b.dissolveT / 2.2, 0, 1);
-    b.body.update(dt, T, { pos: new THREE.Vector3(b.x, b.y, b.z), yaw: b.yaw, move: b.move, atk: b.atkT, hp: b.hp / b.maxHp, alpha: formT < 0 ? 0 : alpha, hurt: b.hurt });
+    b.body.update(dt, T, { pos: new THREE.Vector3(b.x, b.y, b.z), yaw: b.yaw, move: b.move, atk: b.atkT, hp: b.hp / b.maxHp, alpha: formT < 0 ? 0 : alpha, hurt: b.hurt, cam: camera.position, vp: VP });
   }
   demons.update(dt, T, camera);
   fx.update(dt);
@@ -911,7 +916,7 @@ function frame() {
   $('compass').firstElementChild && ($('compass').firstElementChild.style.transform = `rotate(${view.yaw}rad)`);
   if (hintT > 0) { hintT -= dt; if (hintT <= 0) hideHint(); }
   if (bannerT > 0) { bannerT -= dt; if (bannerT <= 0) $('banner').className = ''; }
-  composer.render();
+  if (doRender) composer.render();
 }
 function edgeDanger() {
   let L = 0, Rr = 0;
@@ -974,6 +979,9 @@ window.__game = {
 // 주소 뒤에 ?dev 를 붙이면 화면 점검용 장면을 바로 만듦 (게임 플레이에는 영향 없음)
 const DEV = new URLSearchParams(location.search);
 G.speed = +(DEV.get('speed') || 1);
+if (DEV.has('nometeor')) G.nextMeteor = 1e9;
+if (DEV.has('nobloom')) bloom.enabled = false;
+if (DEV.has('bloom')) bloom.strength = +DEV.get('bloom');
 if (DEV.has('dev')) {
   startGame(); skipOpening();
   window.__game.riseAll();
@@ -990,8 +998,20 @@ if (DEV.has('dev')) {
       const [type, n] = part.split(':');
       for (let k = 0; k < (+n || 1); k++) { const a = view.yaw + rand(-0.4, 0.4), r = rand(90, 160); demons.spawn(type, Math.sin(-a) * r, -Math.cos(a) * r); }
     }
+    // 시뮬레이션만 미리 돌려 둠 (그리기 없이)
+    const adv = +(DEV.get('adv') || 0);
+    for (let k = 0; k < adv * 20; k++) step(0.05, false);
+    if (DEV.has('front')) {
+      const D = +(DEV.get('front') || 45), list = G.beasts.filter((b) => b.alive), n = list.length;
+      list.forEach((b, i) => {
+        const a = -view.yaw + (n > 1 ? (i / (n - 1) - 0.5) * 0.9 : 0), r = D + (i % 2) * 8;
+        b.pin = { x: Math.sin(a) * r, z: -Math.cos(a) * r, yaw: +(DEV.get('byaw') || 0) * Math.PI / 180 - view.yaw + Math.PI / 2, move: +(DEV.get('move') || 0) };
+        b.landAt = 0; b.born = Math.max(b.born, 4);
+      });
+    }
+    if (DEV.has('step')) G.fixedDt = +DEV.get('step');
     if (DEV.has('relic')) offerRelic(() => {});
-    if (DEV.has('hidehud')) document.querySelectorAll('#hint,#label,#banner,#clock,#hud,#compass,#hill,#skip,#shards').forEach((e) => (e.style.display = 'none'));
+    if (DEV.has('hidehud')) document.querySelectorAll('#hint,#label,#banner,#clock,#hud,#compass,#hill,#skip,#shards,#titleText,#title').forEach((e) => (e.style.display = 'none'));
   }, 200);
 }
 applyView();

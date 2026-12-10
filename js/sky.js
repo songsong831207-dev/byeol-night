@@ -28,7 +28,7 @@ function makeStarMaterial(boost = 1) {
         vI = I;
         vSpike = smoothstep(0.95, 1.5, I);
         vColor = mix(aColor, vec3(0.75, 0.78, 0.85), aSleep * 0.8);
-        float s = uPx * (2.2 + 10.0 * pow(max(I, 0.0), 1.15) + vSpike * 26.0);
+        float s = uPx * (1.7 + 11.0 * pow(max(I, 0.0), 1.15) + vSpike * 26.0);
         vSize = clamp(s, 1.0, 140.0);
         gl_PointSize = vSize;
         gl_Position = projectionMatrix * viewMatrix * wp;
@@ -50,7 +50,7 @@ function makeStarMaterial(boost = 1) {
           float b = exp(-abs(uv.x) * vSize * 0.22) * (1.0 - smoothstep(0.0, 1.0, abs(uv.y)));
           sp = (a + b) * vSpike * 0.9;
         }
-        float e = core * min(vI * 1.6 + 0.15, 2.4) + halo + glow + sp;
+        float e = core * min(vI * 1.75 + 0.05, 2.4) + halo + glow + sp;
         e *= 1.0 - smoothstep(0.85, 1.0, r);
         if (e < 0.002) discard;
         gl_FragColor = vec4(vColor * e, 1.0);
@@ -134,7 +134,7 @@ export class Sky {
           mw *= 1.0 - 0.75 * dust;
           mw *= smoothstep(-0.02, 0.3, h);
           vec3 mwC = mix(vec3(0.70, 0.76, 0.95), vec3(1.0, 0.86, 0.68), smoothstep(0.3, 0.95, cen));
-          c += mwC * 0.06 * mw * (1.0 - uDawn) * (1.0 - uDark * 0.8);
+          c += mwC * 0.1 * mw * (1.0 - uDawn) * (1.0 - uDark * 0.8);
           // 대기광(초록빛 띠)과 먼 도시 불빛, 지평선 아지랑이
           float ag = (h - 0.13) / 0.09;
           c += vec3(0.004, 0.011, 0.006) * exp(-ag * ag) * (1.0 - uDawn);
