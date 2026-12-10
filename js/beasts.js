@@ -68,12 +68,12 @@ function quadruped(p) {
     if (p.mane >= 0.15) {
       // 사자 갈기: 공 하나가 아니라, 목과 머리 둘레로 뻗친 털뭉치 여러 갈래(바람에 살짝 흔들림)
       const c = V(neckTop.x - 0.04, neckTop.y - 0.02, 0);
-      S.push([V(sh.x - 0.02, sh.y + 0.06, 0), c, p.mane * 0.55, p.mane * 0.7, 0.9, 1.5]);
+      S.push([V(sh.x - 0.04, sh.y + 0.02, 0), c, p.mane * 0.6, p.mane * 0.72, 0.9, 1.5], [c, V(sh.x + 0.06, sh.y - 0.16, 0), p.mane * 0.6, p.mane * 0.4, 0.85, 1.5]); // 갈기 뿌리 + 앞가슴 털
       for (let i = 0; i < 9; i++) {
         const a = -1.5 + i * (3.4 / 8); const zz = (i % 2 ? 1 : -1) * 0.9;
         const sw = Math.sin(A.t * 1.3 + i) * 0.03;
-        const dir = V(-Math.sin(a) * 0.55 - 0.35, Math.cos(a), zz).normalize();
-        S.push([c.clone().addScaledVector(dir, p.mane * 0.3), c.clone().addScaledVector(dir, p.mane * 0.95).add(V(sw - 0.04, 0, 0)), p.mane * 0.42, p.mane * 0.13, 0.85, 1.2]);
+        const dir = V(-Math.sin(a) * 0.45 - 0.6, Math.cos(a) * 0.8, zz).normalize();
+        S.push([c.clone().addScaledVector(dir, p.mane * 0.3), c.clone().addScaledVector(dir, p.mane * 0.95).add(V(sw - 0.04, 0, 0)), p.mane * 0.42, p.mane * 0.17, 0.85, 1.6]);
       }
     } else if (p.mane) { S.push([V(sh.x - 0.04, sh.y + 0.1, 0), V(neckTop.x - 0.05, neckTop.y + 0.04, 0), p.mane * 0.85, p.mane * 1.05, 0.9]); S.push([V(neckTop.x - 0.04, neckTop.y - 0.12, 0), V(neckTop.x - 0.02, neckTop.y + 0.1, 0), p.mane * 0.95, p.mane * 0.9, 0.9]); }
     if (p.wings) wingPair(S, V(sh.x - 0.05, sh.y + 0.08, 0), A, p.wings, 1);
@@ -455,10 +455,10 @@ const RIGS = {
   dog: quadruped({ hip: [-0.42, 0.62], sh: [0.3, 0.66], torso: [0.14, 0.19], belly: 0.06, neck: [0.17, 0.22], neckR: [0.11, 0.08], head: [0.27, -0.05], headR: [0.09, 0.035],
     ears: [[-0.02, 0.06, -0.05, -0.04, 0.2, -0.06, 0.035, 0.01], [-0.02, 0.06, 0.05, -0.04, 0.2, 0.06, 0.035, 0.01]], legZ: 0.1, leg: [0.33, 0.32], legR: [0.07, 0.05, 0.035],
     tail: [0.22, 0.12, 0.2, 0.06], tailR: [0.045, 0.03, 0.012], tailSpeed: 6, lunge: 0.22, headDip: 0.14 }),
-  bull: quadruped({ hoof: true, hip: [-0.5, 0.62], sh: [0.34, 0.7], torso: [0.27, 0.32], belly: 0.08, neck: [0.2, -0.02], neckR: [0.24, 0.17], head: [0.2, -0.17], headR: [0.14, 0.1],
+  bull: quadruped({ hoof: true, hip: [-0.5, 0.67], sh: [0.34, 0.75], torso: [0.24, 0.31], belly: 0.08, neck: [0.2, -0.04], neckR: [0.21, 0.16], head: [0.25, -0.2], headR: [0.15, 0.115],
     ears: [[-0.02, 0.04, -0.12, -0.04, 0.05, -0.22, 0.04, 0.02], [-0.02, 0.04, 0.12, -0.04, 0.05, 0.22, 0.04, 0.02]],
     horns: [[0.0, 0.1, -0.1, 0.0, 0.2, -0.32, 0.18, 0.42, -0.3], [0.0, 0.1, 0.1, 0.0, 0.2, 0.32, 0.18, 0.42, 0.3]], hump: 0.2,
-    legZ: 0.17, leg: [0.32, 0.3], legR: [0.11, 0.08, 0.06], tail: [0.05, -0.2, 0.03, -0.25], tailR: [0.03, 0.02, 0.03], lunge: 0.3, headDip: 0.2 }),
+    legZ: 0.17, leg: [0.35, 0.33], legR: [0.1, 0.068, 0.055], tail: [0.05, -0.2, 0.03, -0.25], tailR: [0.03, 0.02, 0.03], lunge: 0.3, headDip: 0.2 }),
   hare: quadruped({ hip: [-0.22, 0.36], sh: [0.14, 0.4], torso: [0.21, 0.16], belly: 0.0, neck: [0.1, 0.12], neckR: [0.09, 0.1], head: [0.16, -0.02], headR: [0.11, 0.05],
     ears: [[-0.03, 0.08, -0.04, -0.12, 0.5, -0.07, 0.045, 0.02], [-0.03, 0.08, 0.04, -0.1, 0.48, 0.08, 0.045, 0.02]], legZ: 0.1, leg: [0.17, 0.2], legR: [0.07, 0.05, 0.03],
     tail: [0.07, 0.04, 0.03, 0.02], tailR: [0.06, 0.05, 0.02], hop: true, lunge: 0.1 }),
@@ -468,9 +468,9 @@ const RIGS = {
   perseus: biped({ waist: 0.14, chest: 0.19, club: true, shield: true, cape: true }),
   charioteer: biped({ waist: 0.14, chest: 0.18, armOut: 0.5, cape: true }),
   king: biped({ waist: 0.15, chest: 0.19, robe: true, crown: true, armOut: 0.2 }),
-  lion: quadruped({ hip: [-0.45, 0.6], sh: [0.32, 0.66], torso: [0.19, 0.24], belly: 0.03, neck: [0.2, 0.18], neckR: [0.17, 0.13], head: [0.24, -0.07], headR: [0.14, 0.075],
-    ears: [[0.0, 0.08, -0.07, -0.02, 0.14, -0.08, 0.03, 0.02], [0.0, 0.08, 0.07, -0.02, 0.14, 0.08, 0.03, 0.02]], legZ: 0.13, leg: [0.32, 0.3], legR: [0.1, 0.075, 0.055],
-    tail: [0.25, -0.12, 0.25, 0.0], tailR: [0.03, 0.022, 0.05], tailSpeed: 2, lunge: 0.22, headDip: 0.1, mane: 0.25, stomp: true }),
+  lion: quadruped({ hip: [-0.46, 0.66], sh: [0.32, 0.72], torso: [0.15, 0.21], belly: 0.02, neck: [0.18, 0.14], neckR: [0.15, 0.12], head: [0.29, -0.09], headR: [0.14, 0.085],
+    ears: [[0.0, 0.08, -0.07, -0.02, 0.14, -0.08, 0.03, 0.02], [0.0, 0.08, 0.07, -0.02, 0.14, 0.08, 0.03, 0.02]], legZ: 0.13, leg: [0.35, 0.34], legR: [0.085, 0.064, 0.05],
+    tail: [0.25, -0.12, 0.25, 0.0], tailR: [0.026, 0.02, 0.045], tailSpeed: 2, lunge: 0.22, headDip: 0.1, mane: 0.32, stomp: true }),
   wolf: quadruped({ hip: [-0.42, 0.62], sh: [0.3, 0.66], torso: [0.15, 0.2], belly: 0.06, neck: [0.17, 0.2], neckR: [0.12, 0.08], head: [0.25, -0.06], headR: [0.09, 0.03],
     ears: [[-0.02, 0.06, -0.05, -0.03, 0.18, -0.06, 0.035, 0.01], [-0.02, 0.06, 0.05, -0.03, 0.18, 0.06, 0.035, 0.01]], legZ: 0.1, leg: [0.33, 0.32], legR: [0.07, 0.05, 0.035],
     tail: [0.25, -0.12, 0.2, -0.05], tailR: [0.07, 0.08, 0.03], tailSpeed: 3, lunge: 0.22, headDip: 0.14 }),
@@ -504,8 +504,8 @@ const RIGS = {
   hero: biped({ waist: 0.15, chest: 0.2, club: true }),
   maiden: biped({ waist: 0.11, chest: 0.14, robe: true, armOut: 0.3 }),
 };
-const RIG_HEIGHT = { bear: 0.86, dog: 1.0, bull: 0.95, hare: 1.0, hunter: 2.0, queen: 2.0, twins: 2.0, perseus: 2.0, charioteer: 2.0, king: 2.0,
-  lion: 1.0, wolf: 0.95, horse: 1.45, pegasus: 1.6, unicorn: 1.6, goat: 0.95, giraffe: 2.6, lizard: 0.4, bird: 0.85, swan: 0.95, peacock: 0.85,
+const RIG_HEIGHT = { bear: 0.86, dog: 1.0, bull: 1.0, hare: 1.0, hunter: 2.0, queen: 2.0, twins: 2.0, perseus: 2.0, charioteer: 2.0, king: 2.0,
+  lion: 1.05, wolf: 0.95, horse: 1.45, pegasus: 1.6, unicorn: 1.6, goat: 0.95, giraffe: 2.6, lizard: 0.4, bird: 0.85, swan: 0.95, peacock: 0.85,
   serpent: 0.7, dragon: 1.2, fish: 0.75, twinfish: 0.95, swordfish: 0.75, flyfish: 0.8, whale: 0.85, scorpion: 0.5, crab: 0.35, insect: 0.75,
   centaur: 2.0, archer: 2.0, hero: 2.0, maiden: 2.0, relic: 1.3 };
 
