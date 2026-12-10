@@ -117,7 +117,7 @@ function buildQueue() {
 }
 
 // ---------- 화면 좌표
-const tmpV = new THREE.Vector3();
+const tmpV = new THREE.Vector3(), tmpRes = new THREE.Vector2();
 const scr = {}; // id → {x,y,on}
 function starWorld(id, out = new THREE.Vector3()) { return out.copy(STARS[id].local).applyMatrix4(sky.celestial.matrix); }
 function project(v) {
@@ -794,7 +794,11 @@ function step(rawDt, doRender) {
     // 별 떠오르기
     if (G.idleRise && !G.paused) {
       G.nextRise -= dt;
-      if (G.nextRise <= 0 && G.queue.length) { G.nextRise = 0.55; const id = G.queue.shift(); startRise(id, rollGrade(id)); }
+      if (G.nextRise <= 0 && G.queue.length) {
+        // 지금 지평선 위에 있는 별부터 띄움 (하늘이 돌면서 새로 올라온 별자리도 차례가 옴)
+        const k = G.queue.findIndex((q) => starWorld(q, tmpV).y > 0.06 * SKY_R);
+        if (k >= 0) { G.nextRise = 0.55; const id = G.queue.splice(k, 1)[0]; startRise(id, rollGrade(id)); } else G.nextRise = 0.5;
+      }
     }
   }
   if (G.meteor) {
@@ -889,12 +893,17 @@ function step(rawDt, doRender) {
   // 하늘
   G.flash = Math.max(0, G.flash - dt * 1.2);
   sky.flash = Math.max(G.flash * 0.9, sky.flash - dt * 0.8);
-  if (G.state === 'play') { sky.moonT = clamp(G.t / DAWN_T, 0, 1); sky.lst = 5.4 + (G.t / DAWN_T) * 1.4; }
+  if (G.state === 'play') {
+    // 밤새 하늘이 빠르게 돌고(16시간 분), 밤이 깊을수록 하늘이 남쪽으로 기울어 남반구 별자리까지 88개가 모두 떠오름 (게임 설정)
+    const f = clamp(G.t / DAWN_T, 0, 1), u = clamp((f - 0.12) / 0.83, 0, 1), sf = u * u * (3 - 2 * u);
+    sky.moonT = f; sky.lst = 5.4 + f * 16; sky.lat = 37.5 - 72.5 * sf;
+  }
   if (G.ending) {
     G.endT += dt;
     if (G.ending === 'win') { sky.dawn = clamp(G.endT / 9, 0, 1); sky.bgMat.uniforms.uFade.value = 1 - clamp(G.endT / 5, 0, 1); audio.setNature(1 - sky.dawn * 0.6); }
     else { sky.dark = clamp(G.endT / 2.5, 0, 1); sky.bgMat.uniforms.uFade.value = 1 - sky.dark; }
   }
+  renderer.getDrawingBufferSize(tmpRes); sky.setLineRes(tmpRes.x, tmpRes.y, 1); sky.lineU && (sky.lineU.uPx.value = PR);
   sky.update(dt, T, camera, PR);
   world.update(dt, T, sky.moonDir, sky.dawn, PR);
   demons.setPx(PR); fx.setPx(PR);
@@ -999,7 +1008,7 @@ if (DEV.has('dev')) {
       for (let k = 0; k < (+n || 1); k++) { const a = -view.yaw + rand(-0.35, 0.35), r = rand(+(DEV.get('dmin') || 90), +(DEV.get('dmax') || 160)); demons.spawn(type, Math.sin(a) * r, -Math.cos(a) * r); }
     }
     // 시뮬레이션만 미리 돌려 둠 (그리기 없이)
-    if (DEV.has('play')) { G.state = 'play'; G.paused = false; G.t = 1; G.wave = 0; G.spawns = []; }
+    if (DEV.has('play')) { G.state = 'play'; G.paused = false; G.t = DEV.has('t') ? +DEV.get('t') : 1; G.wave = Math.max(0, WAVES.filter((w) => w.at <= G.t).length - 1); G.spawns = []; }
     const adv = +(DEV.get('adv') || 0);
     for (let k = 0; k < adv * 20; k++) step(0.05, false);
     if (DEV.has('front')) {
@@ -1012,7 +1021,7 @@ if (DEV.has('dev')) {
     }
     if (DEV.has('step')) G.fixedDt = +DEV.get('step');
     if (DEV.has('relic')) offerRelic(() => {});
-    window.__dbg = { demons, G, camera };
+    window.__dbg = { demons, G, camera, sky, S, STARS, conById };
     if (DEV.has('hidehud')) document.querySelectorAll('#hint,#label,#banner,#clock,#hud,#compass,#hill,#skip,#shards,#titleText,#title').forEach((e) => (e.style.display = 'none'));
   }, 200);
 }

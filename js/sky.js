@@ -11,49 +11,68 @@ const D2R = Math.PI / 180;
 
 
 function makeStarMaterial(boost = 1) {
+  // 실제 별 사진처럼: 아주 작은 흰 심(포화) + 색이 실린 긴 꼬리 빛번짐(Moffat), 테두리 없이 사라짐.
+  // 지평선 가까울수록 대기 때문에 반짝임과 색 번쩍임이 커짐. 아주 밝은 별만 가는 회절 십자.
   return new THREE.ShaderMaterial({
     uniforms: { uTime: { value: 0 }, uPx: { value: 1 }, uFade: { value: 1 }, uBoost: { value: boost } },
     vertexShader: /* glsl */`
       attribute vec3 aColor; attribute float aBright; attribute float aSeed; attribute float aSleep;
       uniform float uTime, uPx, uFade, uBoost;
-      varying vec3 vColor; varying float vI; varying float vSize; varying float vSpike;
+      varying vec3 vColor; varying float vI; varying float vSize; varying float vSpike; varying float vTw; varying float vSeed; varying float vSc;
       void main(){
         vec4 wp = modelMatrix * vec4(position,1.0);
         vec3 d = normalize(wp.xyz - cameraPosition);
         float alt = d.y;
-        float ext = smoothstep(-0.03, 0.35, alt) * 0.75 + 0.25 * step(0.0, alt);
-        float sc = 0.18 + 0.82 * (1.0 - smoothstep(0.0, 0.9, alt));
-        float tw = 1.0 + sc * 0.55 * sin(uTime * (7.0 + aSeed * 9.0) + aSeed * 40.0) * sin(uTime * (3.1 + aSeed * 4.0) + aSeed * 13.0);
-        float I = aBright * uBoost * ext * tw * (1.0 - 0.8 * aSleep) * uFade;
-        vI = I;
-        vSpike = smoothstep(0.95, 1.5, I);
-        vColor = mix(aColor, vec3(0.75, 0.78, 0.85), aSleep * 0.8);
-        float s = uPx * (1.7 + 11.0 * pow(max(I, 0.0), 1.15) + vSpike * 26.0);
-        vSize = clamp(s, 1.0, 140.0);
+        float ext = smoothstep(-0.03, 0.35, alt) * 0.7 + 0.3 * step(0.0, alt);
+        float sc = 0.12 + 0.88 * (1.0 - smoothstep(0.0, 0.75, alt));
+        float t = uTime;
+        float n1 = sin(t * (11.0 + aSeed * 13.0) + aSeed * 40.0) * sin(t * (4.3 + aSeed * 5.0) + aSeed * 13.0);
+        float n2 = sin(t * (23.0 + aSeed * 7.0) + aSeed * 71.0);
+        float tw = 1.0 + sc * (0.5 * n1 + 0.18 * n2);
+        float I = aBright * uBoost * ext * (1.0 - 0.8 * aSleep) * uFade;
+        vI = I; vTw = tw; vSeed = aSeed; vSc = sc;
+        vSpike = smoothstep(1.05, 1.8, I);
+        // 지평선 근처는 붉게(대기 소광), 반짝일 때 색이 살짝 흔들림
+        vec3 c = mix(aColor, aColor * vec3(1.12, 0.9, 0.72), (1.0 - smoothstep(0.0, 0.25, alt)) * 0.7);
+        c *= 1.0 + sc * 0.22 * vec3(sin(t * 17.0 + aSeed * 9.0), sin(t * 19.0 + aSeed * 5.0 + 2.0), sin(t * 15.0 + aSeed * 3.0 + 4.0));
+        vColor = mix(c, vec3(0.72, 0.76, 0.84), aSleep * 0.8);
+        float s = uPx * (3.0 + 34.0 * pow(max(I, 0.0), 0.85) + vSpike * 30.0);
+        vSize = clamp(s, 2.0, 180.0);
         gl_PointSize = vSize;
         gl_Position = projectionMatrix * viewMatrix * wp;
         if (I < 0.003) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
       }`,
     fragmentShader: /* glsl */`
-      uniform float uPx;
-      varying vec3 vColor; varying float vI; varying float vSize; varying float vSpike;
+      uniform float uPx, uTime;
+      varying vec3 vColor; varying float vI; varying float vSize; varying float vSpike; varying float vTw; varying float vSeed; varying float vSc;
       void main(){
         vec2 uv = gl_PointCoord * 2.0 - 1.0;
         float r = length(uv);
-        float px = r * vSize * 0.5;            // 중심에서 픽셀 거리
-        float core = exp(-px * px / (1.6 * uPx * uPx + 0.6));
-        float halo = exp(-r * r * 7.0) * clamp(vI, 0.0, 2.0) * 0.32;
-        float glow = exp(-r * 3.2) * clamp(vI - 0.4, 0.0, 2.0) * 0.12;
+        float px = r * vSize * 0.5 / uPx;              // 중심에서 (기준 해상도) 픽셀 거리
+        float I = max(vI, 0.0);
+        // 심: 1~2픽셀의 포화된 점 (밝을수록 조금 넓게 번짐)
+        float cw = 0.55 + 0.9 * sqrt(min(I, 3.0));
+        float core = exp(-px * px / (cw * cw));
+        // 빛번짐: Moffat 꼬리 (가운데는 밝고 바깥으로 길게, 원판 테두리 없이)
+        float aM = 1.3 + 1.4 * sqrt(min(I, 3.0));
+        float moff = pow(1.0 + (px * px) / (aM * aM), -1.55);
+        // 넓고 아주 옅은 대기 산란 (밝은 별만)
+        float scat = exp(-r * 2.6) * smoothstep(0.5, 2.0, I) * 0.07;
         float sp = 0.0;
         if (vSpike > 0.0) {
-          float a = exp(-abs(uv.y) * vSize * 0.22) * (1.0 - smoothstep(0.0, 1.0, abs(uv.x)));
-          float b = exp(-abs(uv.x) * vSize * 0.22) * (1.0 - smoothstep(0.0, 1.0, abs(uv.y)));
-          sp = (a + b) * vSpike * 0.9;
+          float w = 0.6;
+          float h = exp(-abs(uv.y) * vSize * 0.5 / w) * pow(max(1.0 - abs(uv.x), 0.0), 2.2);
+          float v = exp(-abs(uv.x) * vSize * 0.5 / w) * pow(max(1.0 - abs(uv.y), 0.0), 2.2);
+          sp = (h + v * 0.85) * vSpike * 0.22 * (0.8 + 0.4 * vTw);
         }
-        float e = core * min(vI * 1.75 + 0.05, 2.4) + halo + glow + sp;
-        e *= 1.0 - smoothstep(0.85, 1.0, r);
-        if (e < 0.002) discard;
-        gl_FragColor = vec4(vColor * e, 1.0);
+        float tw = vTw;
+        vec3 white = vec3(1.0, 0.98, 0.95);
+        vec3 col = white * core * min(I * 1.6 + 0.12, 2.6) * tw
+                 + vColor * 1.15 * moff * I * 0.55 * (0.85 + 0.15 * tw)
+                 + vColor * (scat + sp);
+        float fade = 1.0 - r * r; col *= fade * fade;   // 점 상자 가장자리에서 0으로
+        if (max(col.r, max(col.g, col.b)) < 0.002) discard;
+        gl_FragColor = vec4(col, 1.0);
       }`,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   });
@@ -63,6 +82,7 @@ export class Sky {
   constructor(scene) {
     this.scene = scene;
     this.lst = 5.4; // 지방항성시 (시)
+    this.lat = LAT; // 밤이 깊을수록 하늘이 남쪽으로 기울어 남반구 별자리까지 떠오름 (게임 설정)
     this.celestial = new THREE.Group();
     this.celestial.matrixAutoUpdate = false;
     scene.add(this.celestial);
@@ -78,7 +98,7 @@ export class Sky {
 
   // 천구 → 세계 좌표 행렬 (북=-z, 동=+x, 위=+y)
   basis(lstH) {
-    const phi = LAT * D2R;
+    const phi = this.lat * D2R;
     const pole = new THREE.Vector3(0, Math.sin(phi), -Math.cos(phi));
     const m0 = new THREE.Vector3(0, Math.cos(phi), Math.sin(phi));
     const w = new THREE.Vector3(-1, 0, 0);
@@ -251,34 +271,72 @@ export class Sky {
 
   // 별자리 선 (펼침 진행도와 밝기 조절)
   makeConstellationLines(con) {
-    const pos = [], other = [], seg = [], end = [];
+    // 화면에서 일정한 굵기의 부드러운 빛 띠. 별 근처는 비워 두고(별 앞에서 끊김), 가운데로 갈수록 은은함.
+    if (!this.lineU) this.lineU = { uRes: { value: new THREE.Vector2(1280, 720) }, uPx: { value: 1 } };
+    const pos = [], other = [], seg = [], end = [], side = [], idx = [];
     con.lines.forEach(([a, b], i) => {
-      const A = STARS[a].local, B = STARS[b].local;
-      pos.push(A.x, A.y, A.z, B.x, B.y, B.z);
-      other.push(B.x, B.y, B.z, A.x, A.y, A.z);
-      seg.push(i, i); end.push(0, 1);
+      const A = STARS[a].local, B = STARS[b].local, k = i * 4;
+      for (const [P, Q, e] of [[A, B, 0], [B, A, 1]]) for (const sd of [-1, 1]) {
+        pos.push(P.x, P.y, P.z); other.push(Q.x, Q.y, Q.z); seg.push(i); end.push(e); side.push(sd);
+      }
+      idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
     });
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('aOther', new THREE.Float32BufferAttribute(other, 3));
     g.setAttribute('aSeg', new THREE.Float32BufferAttribute(seg, 1));
     g.setAttribute('aEnd', new THREE.Float32BufferAttribute(end, 1));
+    g.setAttribute('aSide', new THREE.Float32BufferAttribute(side, 1));
+    g.setIndex(idx);
     const m = new THREE.ShaderMaterial({
-      uniforms: { uReveal: { value: 1 }, uN: { value: con.lines.length }, uAlpha: { value: 0 }, uColor: { value: new THREE.Color(1, 0.85, 0.55) }, uTime: { value: 0 } },
-      vertexShader: `attribute vec3 aOther; attribute float aSeg; attribute float aEnd; uniform float uReveal, uN; varying float vF; varying float vT;
-        void main(){ float f = clamp(uReveal * uN - aSeg, 0.0, 1.0); vF = f; vT = aEnd;
-          vec3 p = aEnd > 0.5 ? mix(aOther, position, f) : position;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }`,
-      fragmentShader: `uniform float uAlpha, uTime; uniform vec3 uColor; varying float vF; varying float vT;
-        void main(){ if (vF <= 0.0) discard; float flow = 0.75 + 0.25 * sin(vT * 18.0 - uTime * 5.0); gl_FragColor = vec4(uColor * uAlpha * flow, 1.0); }`,
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      uniforms: { uReveal: { value: 1 }, uN: { value: con.lines.length }, uAlpha: { value: 0 }, uColor: { value: new THREE.Color(1, 0.85, 0.55) }, uTime: { value: 0 }, uRes: this.lineU.uRes, uPx: this.lineU.uPx },
+      vertexShader: /* glsl */`
+        attribute vec3 aOther; attribute float aSeg; attribute float aEnd; attribute float aSide;
+        uniform float uReveal, uN, uPx; uniform vec2 uRes;
+        varying float vF; varying float vT; varying float vS; varying float vLen;
+        void main(){
+          float f = clamp(uReveal * uN - aSeg, 0.0, 1.0); vF = f;
+          vec3 A = aEnd > 0.5 ? aOther : position;           // 선의 시작
+          vec3 B = aEnd > 0.5 ? position : aOther;           // 선의 끝
+          vec3 Bf = mix(A, B, f);
+          vec3 me = aEnd > 0.5 ? Bf : A, ot = aEnd > 0.5 ? A : Bf;
+          vec4 c0 = projectionMatrix * modelViewMatrix * vec4(me, 1.0);
+          vec4 c1 = projectionMatrix * modelViewMatrix * vec4(ot, 1.0);
+          if (c0.w <= 0.0 || c1.w <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+          vec2 s0 = c0.xy / c0.w * uRes * 0.5, s1 = c1.xy / c1.w * uRes * 0.5;
+          vec2 dir = (aEnd > 0.5 ? s0 - s1 : s1 - s0); float L = length(dir);   // 항상 시작→끝 방향 (띠가 꼬이지 않게)
+          dir = L > 0.001 ? dir / L : vec2(1.0, 0.0);
+          vec2 nrm = vec2(-dir.y, dir.x);
+          float w = 2.6 * uPx;                                  // 띠 반폭 (픽셀)
+          vec2 sp = s0 + nrm * aSide * w;
+          vLen = L; vT = aEnd; vS = aSide;
+          gl_Position = vec4(sp / (uRes * 0.5) * c0.w, c0.z, c0.w);
+        }`,
+      fragmentShader: /* glsl */`
+        uniform float uAlpha, uTime, uPx; uniform vec3 uColor;
+        varying float vF; varying float vT; varying float vS; varying float vLen;
+        void main(){
+          if (vF <= 0.0) discard;
+          // 가로 단면: 가는 심 + 옅은 번짐
+          float x = abs(vS);
+          float prof = exp(-x * x * 9.0) * 0.75 + exp(-x * x * 2.2) * 0.25;
+          // 별 근처는 비워 둠 (화면에서 약 9픽셀), 끝으로 갈수록 서서히 나타남
+          float px = vT * vLen, rem = (1.0 - vT) * vLen;
+          float gap = 9.0 * uPx;
+          float ends = smoothstep(gap, gap + 5.0 * uPx, px) * smoothstep(gap, gap + 5.0 * uPx, rem);
+          // 아주 느리게 흐르는 빛
+          float flow = 0.82 + 0.18 * sin(vT * 6.2832 * 1.5 - uTime * 1.6);
+          gl_FragColor = vec4(uColor * uAlpha * prof * ends * flow * 0.85, 1.0);
+        }`,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
     });
-    const lines = new THREE.LineSegments(g, m);
+    const lines = new THREE.Mesh(g, m);
     lines.frustumCulled = false;
     lines.renderOrder = 1;
     this.celestial.add(lines);
     return lines;
   }
+  setLineRes(w, h, px) { if (this.lineU) { this.lineU.uRes.value.set(w * px, h * px); this.lineU.uPx.value = px; } }
 
   _buildMoon() {
     const geo = new THREE.PlaneGeometry(1, 1);
