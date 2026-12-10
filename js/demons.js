@@ -22,14 +22,19 @@ function anchors(type, n) {
     const k = R();
     switch (type) {
       case 'crawler':
-        if (k < 0.75) p = [gauss() * 0.7, 0.18 + Math.abs(gauss()) * 0.3, gauss() * 0.55];
-        else { const side = R() < 0.5 ? -1 : 1, u = R(); p = [0.3 + u * 0.75, 0.06, side * (0.25 + u * 0.35) + gauss() * 0.05]; edge = true; }
+        // 등이 굽은 낮은 몸 + 앞으로 길게 뻗어 땅을 짚는 두 팔과 벌어진 손가락 (늑대와 윤곽이 다르게)
+        if (k < 0.55) { const u = gauss(); p = [u * 0.6 - 0.1, 0.16 + Math.abs(gauss()) * 0.22 + Math.max(0, 0.25 - Math.abs(u + 0.15) * 0.4), gauss() * 0.42]; }
+        else if (k < 0.85) { const side = R() < 0.5 ? -1 : 1, u = R(); p = [0.2 + u * 0.75, 0.42 * Math.sin((1 - u) * 2.2) * (1 - u * 0.5) + 0.04, side * (0.22 + u * 0.2) + gauss() * 0.03]; edge = u > 0.7; }
+        else { const side = R() < 0.5 ? -1 : 1, f = Math.floor(R() * 4) - 1.5, u = R(); p = [0.95 + u * 0.22, 0.03, side * 0.42 + f * 0.07 * (0.5 + u)]; edge = true; }
         break;
       case 'wolf':
-        if (k < 0.5) p = [gauss() * 0.55, 0.62 + gauss() * 0.13, gauss() * 0.16];
-        else if (k < 0.66) p = [0.62 + R() * 0.32, 0.78 + gauss() * 0.08 - R() * 0.06, gauss() * 0.1];
-        else if (k < 0.9) { const leg = Math.floor(R() * 4); p = [(leg < 2 ? 0.4 : -0.4) + gauss() * 0.05, R() * 0.55, (leg % 2 ? 0.14 : -0.14)]; }
-        else p = [-0.55 - R() * 0.6, 0.65 + R() * 0.25, gauss() * 0.06];
+        // 등줄기 몸통, 앞으로 내민 머리와 긴 주둥이, 쫑긋한 두 귀, 네 다리, 부푼 꼬리
+        if (k < 0.42) p = [gauss() * 0.5, 0.62 + gauss() * 0.11, gauss() * 0.15];
+        else if (k < 0.55) p = [0.62 + R() * 0.24, 0.8 + gauss() * 0.06, gauss() * 0.09];
+        else if (k < 0.61) { const u = R(); p = [0.85 + u * 0.24, 0.76 - u * 0.06 + gauss() * 0.025, gauss() * 0.04]; }
+        else if (k < 0.66) { const side = R() < 0.5 ? -1 : 1, u = R(); p = [0.66 + u * 0.03, 0.9 + u * 0.16, side * (0.07 - u * 0.03)]; edge = true; }
+        else if (k < 0.88) { const leg = Math.floor(R() * 4); p = [(leg < 2 ? 0.4 : -0.4) + gauss() * 0.04, R() * 0.55, (leg % 2 ? 0.13 : -0.13)]; }
+        else { const u = R(); p = [-0.5 - u * 0.55, 0.62 - u * 0.12 + gauss() * 0.05, gauss() * (0.05 + u * 0.06)]; }
         break;
       case 'wraith': case 'giant': case 'lord': {
         if (k < 0.5) { const y = R(); p = [gauss() * (0.18 + (1 - y) * 0.22), y * 0.78, gauss() * (0.14 + (1 - y) * 0.2)]; }
