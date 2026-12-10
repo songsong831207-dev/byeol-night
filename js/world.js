@@ -158,11 +158,27 @@ export class World {
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
         varying vec3 vWp;
         float th(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
-        float tn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(th(i),th(i+vec2(1,0)),f.x), mix(th(i+vec2(0,1)),th(i+vec2(1,1)),f.x), f.y); }`)
+        float tn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(th(i),th(i+vec2(1,0)),f.x), mix(th(i+vec2(0,1)),th(i+vec2(1,1)),f.x), f.y); }
+        // 먼 산의 침식 골짜기 결 (능선형 노이즈)
+        float rg(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { float n = 1.0 - abs(tn(p) * 2.0 - 1.0); s += a * n * n; p = p * 2.07 + vec2(3.1, 1.7); a *= 0.5; } return s; }`)
         .replace('#include <color_fragment>', `#include <color_fragment>
           float dd = length(vWp.xz);
           float grain = tn(vWp.xz * 3.1) * 0.5 + tn(vWp.xz * 11.0) * 0.3 + tn(vWp.xz * 0.7) * 0.2;
-          diffuseColor.rgb *= mix(1.0, 0.7 + 0.6 * grain, 1.0 - smoothstep(60.0, 300.0, dd));`);
+          diffuseColor.rgb *= mix(1.0, 0.7 + 0.6 * grain, 1.0 - smoothstep(60.0, 300.0, dd));
+          float mk = smoothstep(260.0, 700.0, dd);
+          vec2 mq = vWp.xz * 0.011;
+          float m0 = rg(mq);
+          diffuseColor.rgb *= mix(1.0, 0.55 + 0.8 * m0, mk);`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+          if (mk > 0.001) {
+            float me = 0.03;
+            float mx = rg(mq + vec2(me, 0.0)), mz = rg(mq + vec2(0.0, me));
+            vec3 gw = vec3(-(mx - m0), 0.0, -(mz - m0)) / me * 0.22 * mk;
+            normal = normalize(normal + (viewMatrix * vec4(gw, 0.0)).xyz);
+          }`)
+        .replace('#include <fog_fragment>', `#include <fog_fragment>
+          float mist = smoothstep(400.0, 1100.0, dd) * exp(-max(vWp.y + 4.0, 0.0) / 30.0); // 산자락 골짜기에 낮게 깔린 밤안개
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor * 1.25, mist * 0.35);`);
     };
     this.terrain = new THREE.Mesh(g, m);
     this.terrain.receiveShadow = false;

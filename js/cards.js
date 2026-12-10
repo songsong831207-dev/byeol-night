@@ -91,7 +91,7 @@ const ART = {
     g.save(); g.translate(W / 2, H / 2); g.rotate(-0.85); g.translate(-W / 2, -H / 2);
     nebula(g, W / 2, H / 2, W * 0.55, ['rgba(160,175,230,0.05)', 'rgba(255,225,190,0.05)', 'rgba(130,150,210,0.04)'], 140);
     g.globalCompositeOperation = 'source-over';
-    for (let i = 0; i < 40; i++) { const x = R(-W * 0.2, W * 1.2); g.fillStyle = 'rgba(2,3,8,0.28)'; g.beginPath(); g.ellipse(x, H / 2 + R(-6, 6), R(10, 40), R(2, 6), 0, 0, 7); g.fill(); }
+    for (let i = 0; i < 40; i++) { const x = R(-W * 0.2, W * 1.2); g.fillStyle = 'rgba(2,3,8,0.1)'; g.beginPath(); g.ellipse(x, H / 2 + R(-6, 6), R(10, 40), R(2, 6), 0, 0, 7); g.fill(); }
     g.restore();
     stars(g, W, H, 700, 1.0);
     g.save(); g.globalCompositeOperation = 'lighter';
@@ -118,19 +118,31 @@ const ART = {
     spikes(g, cx, cy, 110, 'rgba(255,240,230,0.85)', 1.6);
   },
   clear(g, W, H) {
-    skyBase(g, W, H, '#020309', '#0d1428'); stars(g, W, H, 1100, 1.4, H * 0.82);
-    nebula(g, W * 0.3, H * 0.3, W * 0.3, ['rgba(150,170,230,0.035)'], 50);
+    skyBase(g, W, H, '#020309', '#0d1428');
+    g.save(); g.translate(W / 2, H * 0.45); g.rotate(1.1); g.translate(-W / 2, -H * 0.45); // 비스듬히 가로지르는 은하수
+    nebula(g, W / 2, H * 0.45, W * 0.6, ['rgba(160,175,230,0.045)', 'rgba(255,225,190,0.035)'], 120);
+    g.restore();
+    stars(g, W, H, 650, 1.4, H * 0.82);
     hills(g, W, H, H * 0.84, '#06080e', 18, 0.9); hills(g, W, H, H * 0.9, '#030407', 10, 1.7); trees(g, W, H * 0.9, 30, '#020204');
   },
 };
 export function drawRelicArt(canvas, id) {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const W = 240, H = 260;
+  const W = 240, H = 360, HS = Math.round(H * 0.74); // 카드 2:3 전체를 채우는 그림, 아래쪽은 글씨 자리라 땅
   canvas.width = W * dpr; canvas.height = H * dpr;
   const g = canvas.getContext('2d');
   if (!g) return;
   g.scale(dpr, dpr);
-  (ART[id] || ART.clear)(g, W, H);
+  g.fillStyle = '#030407'; g.fillRect(0, 0, W, H);
+  g.save(); g.beginPath(); g.rect(0, 0, W, HS + 2); g.clip();
+  (ART[id] || ART.clear)(g, W, HS);
+  g.restore();
+  const mist = g.createLinearGradient(0, HS - 30, 0, HS + 40); // 땅 위로 낮게 깔린 밤안개
+  mist.addColorStop(0, 'rgba(90,110,160,0)'); mist.addColorStop(0.45, 'rgba(90,110,160,0.10)'); mist.addColorStop(1, 'rgba(3,4,7,0)');
+  g.fillStyle = mist; g.fillRect(0, HS - 30, W, 70);
+  const gr = g.createLinearGradient(0, HS, 0, H);
+  gr.addColorStop(0, '#05060b'); gr.addColorStop(1, '#020205');
+  g.fillStyle = gr; g.fillRect(0, HS + 1, W, H - HS);
   const v = g.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, H * 0.75); // 가장자리 어둡게
   v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,0.55)');
   g.fillStyle = v; g.fillRect(0, 0, W, H);

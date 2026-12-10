@@ -19,9 +19,11 @@ function quadruped(p) {
     const bob = Math.abs(Math.sin(ph)) * 0.025 * mv + (p.hop ? Math.max(0, Math.sin(ph)) * 0.18 * mv : 0);
     const lunge = atk * p.lunge;
     const hip = V(p.hip[0] + lunge, p.hip[1] + bob, 0), sh = V(p.sh[0] + lunge, p.sh[1] + bob + (p.stomp ? atk * 0.12 : 0), 0);
-    S.push([hip, sh, p.torso[0] * br, p.torso[1] * br, 1]);
-    const mid = hip.clone().lerp(sh, 0.5); mid.y -= p.belly || 0;
-    S.push([hip.clone().lerp(sh, 0.15), mid, p.torso[0] * 0.9 * br, p.torso[1] * 0.95 * br, 0.6]);
+    // 엉덩이 → 잘록한 허리 → 넓은 가슴 (통나무 같은 몸통 대신)
+    const waist = hip.clone().lerp(sh, 0.45); waist.y += 0.02;
+    const rw = Math.min(p.torso[0], p.torso[1]) * (p.belly > 0.05 ? 0.92 : 0.8) * br;
+    S.push([hip, waist, p.torso[0] * br, rw, 1], [waist, sh, rw, p.torso[1] * br, 1]);
+    if ((p.belly || 0) > 0.05) { const mid = hip.clone().lerp(sh, 0.5); mid.y -= p.belly; S.push([hip.clone().lerp(sh, 0.2), mid, p.torso[0] * 0.85 * br, p.torso[1] * 0.9 * br, 0.6]); }
     const headDip = atk * (p.headDip || 0.1);
     // 깊은 가슴 (어깨 아래로 내려온 흉곽)
     S.push([V(sh.x - 0.1, sh.y - 0.02, 0), V(sh.x + 0.04, sh.y - p.torso[1] * 0.35, 0), p.torso[1] * 0.92 * br, p.torso[1] * 0.7 * br, 0.8]);
@@ -290,7 +292,7 @@ const RIGS = {
   king: biped({ waist: 0.15, chest: 0.19, robe: true, crown: true, armOut: 0.2 }),
   lion: quadruped({ hip: [-0.45, 0.6], sh: [0.32, 0.66], torso: [0.19, 0.24], belly: 0.03, neck: [0.2, 0.18], neckR: [0.17, 0.13], head: [0.24, -0.07], headR: [0.14, 0.075],
     ears: [[0.0, 0.08, -0.07, -0.02, 0.14, -0.08, 0.03, 0.02], [0.0, 0.08, 0.07, -0.02, 0.14, 0.08, 0.03, 0.02]], legZ: 0.13, leg: [0.32, 0.3], legR: [0.1, 0.075, 0.055],
-    tail: [0.25, -0.12, 0.25, 0.0], tailR: [0.03, 0.022, 0.05], tailSpeed: 2, lunge: 0.22, headDip: 0.1, mane: 0.2, stomp: true }),
+    tail: [0.25, -0.12, 0.25, 0.0], tailR: [0.03, 0.022, 0.05], tailSpeed: 2, lunge: 0.22, headDip: 0.1, mane: 0.25, stomp: true }),
   wolf: quadruped({ hip: [-0.42, 0.62], sh: [0.3, 0.66], torso: [0.15, 0.2], belly: 0.06, neck: [0.17, 0.2], neckR: [0.12, 0.08], head: [0.25, -0.06], headR: [0.09, 0.03],
     ears: [[-0.02, 0.06, -0.05, -0.03, 0.18, -0.06, 0.035, 0.01], [-0.02, 0.06, 0.05, -0.03, 0.18, 0.06, 0.035, 0.01]], legZ: 0.1, leg: [0.33, 0.32], legR: [0.07, 0.05, 0.035],
     tail: [0.25, -0.12, 0.2, -0.05], tailR: [0.07, 0.08, 0.03], tailSpeed: 3, lunge: 0.22, headDip: 0.14 }),
@@ -526,9 +528,12 @@ function lightBodyMaterial() {
           float body = 1.0 - exp(-thick * 4.5);
           // 표면을 흐르는 빛결
           vec3 w2 = pHit * 11.0 + vec3(flowT, -flowT * 1.6, 0.0);
-          float vein = smoothstep(0.55, 0.9, n3(w2) * 0.65 + n3(w2 * 2.7) * 0.35);
+          float nv = n3(w2) * 0.65 + n3(w2 * 2.3 + 3.0) * 0.35;
+          float vein = 1.0 - smoothstep(0.0, 0.045, abs(nv - 0.5)); // 가늘게 흐르는 빛 가닥
           float fl2 = n3(pHit * 4.0 + vec3(0.0, -flowT, 0.0));
-          col = uWarm * (0.015 + body * (0.13 + 0.22 * fl2) + vein * 0.26 * (0.3 + body)) + uCool * fres * 1.05 + uWarm * pow(1.0 - ndv, 8.0) * 0.6;
+          vec3 inner = mix(uCool, uWarm, 0.35 + 0.4 * fl2);
+          col = inner * (0.01 + body * (0.04 + 0.07 * fl2)) + mix(uCool, uWarm, 0.5) * vein * 0.07 * (0.2 + body) * smoothstep(0.35, 0.75, fl2)
+              + uCool * fres * 0.95 + mix(uCool, vec3(1.0), 0.5) * pow(1.0 - ndv, 7.0) * 0.55;
         } else {
           pHit = ro + rd * tMin;
         }

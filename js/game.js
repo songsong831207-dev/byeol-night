@@ -996,9 +996,10 @@ if (DEV.has('dev')) {
     }
     for (const part of (DEV.get('demons') || '').split(',').filter(Boolean)) {
       const [type, n] = part.split(':');
-      for (let k = 0; k < (+n || 1); k++) { const a = view.yaw + rand(-0.4, 0.4), r = rand(90, 160); demons.spawn(type, Math.sin(-a) * r, -Math.cos(a) * r); }
+      for (let k = 0; k < (+n || 1); k++) { const a = -view.yaw + rand(-0.35, 0.35), r = rand(+(DEV.get('dmin') || 90), +(DEV.get('dmax') || 160)); demons.spawn(type, Math.sin(a) * r, -Math.cos(a) * r); }
     }
     // 시뮬레이션만 미리 돌려 둠 (그리기 없이)
+    if (DEV.has('play')) { G.state = 'play'; G.paused = false; G.t = 1; G.wave = 0; G.spawns = []; }
     const adv = +(DEV.get('adv') || 0);
     for (let k = 0; k < adv * 20; k++) step(0.05, false);
     if (DEV.has('front')) {
@@ -1011,6 +1012,7 @@ if (DEV.has('dev')) {
     }
     if (DEV.has('step')) G.fixedDt = +DEV.get('step');
     if (DEV.has('relic')) offerRelic(() => {});
+    window.__dbg = { demons, G, camera };
     if (DEV.has('hidehud')) document.querySelectorAll('#hint,#label,#banner,#clock,#hud,#compass,#hill,#skip,#shards,#titleText,#title').forEach((e) => (e.style.display = 'none'));
   }, 200);
 }

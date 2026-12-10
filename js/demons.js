@@ -73,9 +73,9 @@ export class DemonSystem {
         void main(){
           vec2 q = gl_PointCoord * 2.0 - 1.0; float r = length(q);
           float sm = n(q * 2.5 + vS * 40.0 + uTime * 0.4) * 0.6 + n(q * 5.0 - uTime * 0.7) * 0.4;
-          float a = smoothstep(1.0, 0.15, r) * (0.55 + 0.6 * sm) * vA;
+          float a = exp(-r * r * 3.2) * (0.45 + 0.75 * sm) * vA; // 테두리 없는 부드러운 연기 덩이
           if (a < 0.01) discard;
-          vec3 c = mix(vec3(0.004, 0.003, 0.007), vec3(0.05, 0.03, 0.07), vE * smoothstep(0.2, 0.9, r));
+          vec3 c = mix(vec3(0.003, 0.002, 0.006), vec3(0.03, 0.016, 0.04), vE * 0.6 * sm);
           gl_FragColor = vec4(c, clamp(a, 0.0, 0.92));
         }`,
       transparent: true, depthWrite: false, blending: THREE.NormalBlending,
@@ -119,7 +119,7 @@ export class DemonSystem {
 
   spawn(type, x, z) {
     const T = DEMON_TYPES[type];
-    if (!this.anchorCache[type]) this.anchorCache[type] = anchors(type, T.n);
+    if (!this.anchorCache[type]) this.anchorCache[type] = anchors(type, Math.round(T.n * 2.2));
     const d = {
       type, T, x, z, y: terrainH(x, z), yaw: Math.atan2(z, -x), hp: T.hp, maxHp: T.hp,
       size: T.size * (0.85 + Math.random() * 0.3), alive: true, dead: 0, spawnT: 0, atkCd: Math.random(), stun: 0, slow: 0, hitFlash: 0,
@@ -159,7 +159,7 @@ export class DemonSystem {
         P[k * 3 + 2] = d.z - wx * sy + wz * cy;
         A[k] = fade * (1 - life * life) * (a.edge ? 0.6 : 0.95) * (d.hitFlash > 0 ? 0.6 : 1);
         E[k] = a.edge ? 1 : 0.15 + d.hitFlash;
-        S[k] = sz * (0.09 + a.seed * 0.1) * (d.type === 'bat' ? 0.7 : 1);
+        S[k] = sz * (0.06 + a.seed * 0.07) * (d.type === 'bat' ? 0.7 : 1);
         k++;
       }
       // 눈

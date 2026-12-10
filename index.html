@@ -61,21 +61,25 @@
   #relic h3, #result h2 { font-family: 'Gowun Batang', serif; font-weight: 400; letter-spacing: .2em; margin: 0; font-size: 22px; }
   #result h2 { font-size: clamp(26px, 4vw, 40px); }
   .cards { display: flex; gap: 22px; flex-wrap: wrap; justify-content: center; padding: 0 16px; perspective: 1200px; }
-  .card { position: relative; width: 214px; aspect-ratio: 2 / 3; padding: 12px 12px 14px; border-radius: 14px; border: 1px solid rgba(232, 200, 140, .55);
-    background: radial-gradient(120% 80% at 50% 0%, #1b2340 0%, #0b0f1d 55%, #06070d 100%); color: var(--ink); font: inherit; display: flex; flex-direction: column; align-items: center; gap: 10px;
-    text-align: center; cursor: pointer; overflow: hidden; box-shadow: 0 18px 50px rgba(0, 0, 0, .6), inset 0 0 0 4px #0a0d18, inset 0 0 0 5px rgba(232, 200, 140, .28), inset 0 0 40px rgba(120, 140, 220, .08);
+  .card { position: relative; width: 224px; aspect-ratio: 2 / 3; padding: 0 16px 26px; border-radius: 14px; border: 1px solid rgba(232, 200, 140, .6);
+    background: #04050b; color: var(--ink); font: inherit; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 8px;
+    text-align: center; cursor: pointer; overflow: hidden; box-shadow: 0 22px 60px rgba(0, 0, 0, .7), 0 0 0 1px rgba(0, 0, 0, .8);
     transition: transform .35s cubic-bezier(.2, .8, .2, 1), box-shadow .35s, border-color .35s; animation: cardIn .7s cubic-bezier(.2, .8, .2, 1) both; animation-delay: var(--d); }
   @keyframes cardIn { from { opacity: 0; transform: translateY(40px) rotateY(-70deg) scale(.9); } to { opacity: 1; transform: none; } }
-  .card::after { content: ''; position: absolute; inset: -40%; background: linear-gradient(115deg, transparent 42%, rgba(255, 240, 210, .16) 50%, transparent 58%); transform: translateX(-60%); transition: transform .9s; pointer-events: none; }
+  .card::before { content: ''; position: absolute; inset: 7px; border: 1px solid rgba(232, 200, 140, .42); border-radius: 9px; pointer-events: none; z-index: 2;
+    box-shadow: inset 0 0 0 3px rgba(4, 5, 11, .55), inset 0 0 0 4px rgba(232, 200, 140, .16); }
+  .card::after { content: ''; position: absolute; inset: -40%; background: linear-gradient(115deg, transparent 42%, rgba(255, 240, 210, .14) 50%, transparent 58%); transform: translateX(-60%); transition: transform .9s; pointer-events: none; z-index: 3; }
   .card:hover::after { transform: translateX(60%); }
-  .card:hover { transform: translateY(-10px) scale(1.03); border-color: rgba(255, 225, 170, .95); box-shadow: 0 26px 60px rgba(0, 0, 0, .7), 0 0 46px rgba(255, 215, 150, .25), inset 0 0 0 4px #0a0d18, inset 0 0 0 5px rgba(255, 225, 170, .55); }
-  .card .art { width: 100%; flex: 0 0 52%; border-radius: 8px; overflow: hidden; border: 1px solid rgba(232, 200, 140, .45); box-shadow: 0 0 0 3px rgba(0, 0, 0, .5), 0 8px 22px rgba(0, 0, 0, .55); }
-  .card .art canvas { width: 100%; height: 100%; display: block; object-fit: cover; }
-  .card .ttl { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
-  .card .ttl i { width: 6px; height: 6px; transform: rotate(45deg); background: var(--gold); opacity: .75; box-shadow: 0 0 8px rgba(255, 215, 150, .8); }
-  .card b { font-family: 'Gowun Batang', serif; font-weight: 700; font-size: 18px; color: var(--gold); letter-spacing: .04em; text-shadow: 0 0 14px rgba(255, 210, 140, .35); }
-  .card span { font-size: 13px; color: var(--dim); line-height: 1.65; padding: 0 6px; word-break: keep-all; }
-  .card em { position: absolute; bottom: 10px; font-style: normal; font-family: 'Gowun Batang', serif; font-size: 12px; color: rgba(232, 200, 140, .55); letter-spacing: .3em; }
+  .card:hover { transform: translateY(-10px) scale(1.03); border-color: rgba(255, 225, 170, .95); box-shadow: 0 30px 70px rgba(0, 0, 0, .75), 0 0 46px rgba(255, 215, 150, .22); }
+  .card .art { position: absolute; inset: 0; z-index: 0; }
+  .card .art::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to bottom, rgba(4, 5, 11, 0) 46%, rgba(4, 5, 11, .78) 66%, rgba(4, 5, 11, .96) 84%); }
+  .card .art canvas { width: 100%; height: 100%; display: block; }
+  .card .ttl, .card span, .card em { position: relative; z-index: 1; }
+  .card .ttl { display: flex; align-items: center; gap: 8px; }
+  .card .ttl i { width: 5px; height: 5px; transform: rotate(45deg); background: var(--gold); opacity: .75; box-shadow: 0 0 8px rgba(255, 215, 150, .8); }
+  .card b { font-family: 'Gowun Batang', serif; font-weight: 700; font-size: 19px; color: var(--gold); letter-spacing: .04em; text-shadow: 0 0 14px rgba(255, 210, 140, .4), 0 1px 3px #000; }
+  .card span { font-size: 13px; color: #c9cfdf; line-height: 1.6; word-break: keep-all; text-shadow: 0 1px 3px #000; min-height: 3.2em; }
+  .card em { position: absolute; top: 16px; left: 0; right: 0; font-style: normal; font-family: 'Gowun Batang', serif; font-size: 12px; color: rgba(240, 215, 160, .8); letter-spacing: .3em; text-shadow: 0 1px 4px #000; }
   #result canvas { width: min(460px, 88vw); height: min(300px, 50vh); border-radius: 12px; border: 1px solid rgba(255, 255, 255, .1); }
   .stats { display: flex; gap: 34px; }
   .stats div { display: flex; flex-direction: column; align-items: center; gap: 4px; }
@@ -84,7 +88,7 @@
   #again { background: none; border: 1px solid rgba(255, 255, 255, .25); color: var(--ink); padding: 10px 30px; font: inherit; letter-spacing: .2em; border-radius: 30px; cursor: pointer; }
   #skip { position: fixed; right: 20px; top: 18px; background: none; border: none; color: var(--dim); font: inherit; font-size: 13px; letter-spacing: .1em; cursor: pointer; opacity: 0; pointer-events: none; transition: opacity .6s; }
   #skip.show { opacity: .7; pointer-events: auto; }
-  @media (max-width: 600px) { #hint { font-size: 14px; white-space: normal; width: 86vw; } .cards { gap: 10px; } .card { width: 30vw; min-width: 104px; padding: 7px 7px 10px; gap: 6px; aspect-ratio: auto; } .card .art { flex: 0 0 auto; height: 26vw; } .card em { display: none; } .card b { font-size: 14px; } .card span { font-size: 11px; line-height: 1.45; } .card .ttl i { display: none; } .stats { gap: 18px; } }
+  @media (max-width: 600px) { #hint { font-size: 14px; white-space: normal; width: 86vw; } .cards { gap: 10px; } .card { width: 30vw; min-width: 104px; padding: 0 7px 12px; gap: 4px; } .card::before { inset: 4px; } .card em { top: 9px; font-size: 10px; } .card b { font-size: 14px; } .card span { font-size: 11px; line-height: 1.4; min-height: 0; } .card .ttl i { display: none; } .stats { gap: 18px; } }
 </style>
 </head>
 <body>
