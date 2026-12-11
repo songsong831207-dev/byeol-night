@@ -105,8 +105,8 @@ export class DemonSystem {
     eg.setDrawRange(0, 0);
     this.eyeMat = new THREE.ShaderMaterial({
       uniforms: { uPx: { value: 1 } },
-      vertexShader: `attribute float aA; attribute float aS; uniform float uPx; varying float vA; void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0); float far = smoothstep(60.0, 230.0, -mv.z); vA = aA * (1.0 + far * 0.9); gl_PointSize = clamp(uPx * 260.0 * aS / -mv.z, (3.0 + far * 3.5) * uPx, 40.0 * uPx); gl_Position = projectionMatrix * mv; }`, // 멀리 숲 속 악귀도 붉은 눈 한 쌍은 또렷이 보이게
-      fragmentShader: `varying float vA; void main(){ vec2 q = gl_PointCoord*2.0-1.0; float r = length(q); float e = (exp(-r*r*30.0)*2.0 + exp(-r*r*5.0)*0.35) * vA; if (e < 0.01) discard; gl_FragColor = vec4(vec3(1.0, 0.12, 0.05) * e, 1.0); }`,
+      vertexShader: `attribute float aA; attribute float aS; uniform float uPx; varying float vA; void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0); float far = smoothstep(60.0, 230.0, -mv.z); vA = aA * (1.0 + far * 0.9); gl_PointSize = clamp(uPx * 300.0 * aS / -mv.z, (4.0 + far * 4.0) * uPx, 44.0 * uPx); gl_Position = projectionMatrix * mv; }`, // 멀리 숲 속 악귀도 붉은 눈 한 쌍은 또렷이 보이게
+      fragmentShader: `varying float vA; void main(){ vec2 q = gl_PointCoord*2.0-1.0; float r = length(q); float e = (exp(-r*r*30.0)*2.2 + exp(-r*r*5.0)*0.6) * vA; if (e < 0.01) discard; gl_FragColor = vec4(vec3(1.0, 0.12, 0.05) * e, 1.0); }`,
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     });
     this.eyes = new THREE.Points(eg, this.eyeMat);
@@ -180,7 +180,7 @@ export class DemonSystem {
         A[k] = fade * (1 - life * life) * (a.edge ? 0.6 : 0.95) * (d.hitFlash > 0 ? 0.9 : 1);
         // 맞은 자리는 연기 몸 전체가 아니라 조각조각 타들어 감: 잉걸 몇 점이 깜박이며 옮겨 다님
         const burn = d.hitFlash > 0 ? ((a.seed * 13.7 + Math.floor(t * 9) * 0.618) % 1 < (a.edge ? 0.8 : 0.4) ? 1 : 0.1) : 0;
-        E[k] = d.alive ? (a.edge ? 0.55 : 0.12) + d.hitFlash * 10 * burn : 0;
+        E[k] = d.alive ? (a.edge ? 0.8 : 0.14) + d.hitFlash * 10 * burn : 0; // 가장자리 연기의 검붉은 기운을 조금 더: 어두운 숲 앞에서도 무리의 윤곽이 읽히게
         Lt[k] = lit * (a.edge ? 0.9 : 0.12);
         S[k] = sz * (0.095 + a.seed * 0.1) * (d.type === 'bat' ? 0.7 : 1) * sk;
         k++;

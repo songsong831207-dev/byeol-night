@@ -263,7 +263,7 @@ function omenUpdate(dt) {
     demons.omens.length = 0;
     const n = W.boss ? 34 : 18 + nw * 4;
     for (let k = 0; k < n; k++) {
-      const a = pick(G.preDirs.dirs) + rand(-0.35, 0.35), r = rand(70, 120), x = Math.sin(a) * r, z = -Math.cos(a) * r;
+      const a = pick(G.preDirs.dirs) + rand(-0.35, 0.35), r = rand(118, 168), x = Math.sin(a) * r, z = -Math.cos(a) * r;
       demons.omens.push({ x, z, y: terrainH(x, z) + rand(0.8, 3.2), s: rand(1.6, 2.6), a: 0, at: rand(0, 6), seed: Math.random() });
     }
     audio.setNature(0.05); G.hush = 1;
@@ -1208,7 +1208,7 @@ function drawOverlay(dt) {
   // 별 잇기 안내: 이을 별자리의 남은 선은 가는 점선, 별 자리는 작은 고리, 다음에 이을 수 있는 별은 숨 쉬는 고리
   const guide = (c, k) => {
     x.lineCap = 'round';
-    x.setLineDash([2, 6]); x.lineWidth = 1; x.strokeStyle = `rgba(215,225,255,${0.26 * k})`;
+    x.setLineDash([2, 6]); x.lineWidth = 1.1; x.strokeStyle = `rgba(215,225,255,${0.34 * k})`;
     c.lines.forEach(([a, b], i) => {
       if (c.linked.has(i)) return;
       const A = scr[a], B = scr[b]; if (!A.on || !B.on) return;

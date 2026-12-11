@@ -422,7 +422,7 @@ export class World {
             outgoingLight *= mix(vec3(1.0), vec3(0.78, 1.0, 0.5), smoothstep(0.03, 0.4, L)); } // 센 빛을 받은 바늘잎은 눈 덮인 듯 하얗지 않고 짙은 초록이 살아남
           #include <opaque_fragment>`);
     };
-    const cardMat = new THREE.MeshStandardMaterial({ map: branchTexture(), vertexColors: true, alphaTest: 0.38, alphaToCoverage: !!this.q.high, side: THREE.DoubleSide, roughness: 0.95, color: 0x9aa890 });
+    const cardMat = new THREE.MeshStandardMaterial({ map: branchTexture(), vertexColors: true, alphaTest: 0.38, alphaToCoverage: !!this.q.high, side: THREE.DoubleSide, roughness: 0.95, color: 0x76846e }); // 달빛에 잿빛 판자처럼 뜨지 않게 조금 더 짙게
     cardMat.onBeforeCompile = (sh) => {
       // 안쪽·아래쪽 가지는 그늘, 바깥 끝은 달빛을 받음 (+ 나무마다 색 조금씩 다르게)
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vTint;')
