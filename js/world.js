@@ -264,7 +264,10 @@ export class World {
           }`)
         .replace('#include <fog_fragment>', `#include <fog_fragment>
           float mist = smoothstep(400.0, 1100.0, dd) * exp(-max(vWp.y + 4.0, 0.0) / 30.0); // 산자락 골짜기에 낮게 깔린 밤안개
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor * 1.25, mist * 0.35);`);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor * 1.25, mist * 0.35);
+          // 먼 산은 공기에 묻혀 면 음영이 흐려짐: 각진 면 대신 겹겹의 어두운 능선 실루엣처럼
+          float farK = smoothstep(450.0, 1300.0, dd);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor * (0.42 + 0.3 * mist), farK * 0.6);`);
     };
     this.terrain = new THREE.Mesh(g, m);
     this.terrain.receiveShadow = false;

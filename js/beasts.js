@@ -5,6 +5,7 @@ import { clamp } from './util.js';
 import { STARS } from './data.js';
 
 const V = (x, y, z = 0) => new THREE.Vector3(x, y, z);
+const LK = +(new URLSearchParams(location.search).get('lk') || 18);
 const tmpM = new THREE.Matrix4();
 const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3(), tmpU = new THREE.Vector3(), tmpW = new THREE.Vector3(), UP = V(0, 1, 0);
 
@@ -942,7 +943,7 @@ export class BeastBody {
     this.lineMat.opacity = st.alpha * 0.22;
     if (this.light) {
       this.light.position.set(st.pos.x, st.pos.y + this.h * 0.6 * this.size, st.pos.z);
-      this.light.intensity = st.alpha * (8 + 14 * this.bright) * (0.5 + 0.5 * (st.hp ?? 1));
+      this.light.intensity = LK * st.alpha * (8 + 14 * this.bright) * (0.5 + 0.5 * (st.hp ?? 1));
       this.light.distance = 26 * this.scaleK;
     }
   }
