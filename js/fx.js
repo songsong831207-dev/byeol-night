@@ -160,7 +160,7 @@ export class FX {
   // 곡선을 따라 흐르는 빛 (3차 베지어)
   path(o) {
     if (this.p.length >= this.max) return;
-    this.p.push({ path: [o.p0, o.p1, o.p2, o.p3], life: 0, max: o.life || 1.5, delay: o.delay || 0, c: o.c || [1, 0.88, 0.62], s: o.s || 0.2, min: o.min ?? 2, jitter: o.jitter || 0, seed: Math.random(), x: 0, y: 0, z: 0, ease: o.ease ?? 1, persp: o.persp || 0, onEnd: o.onEnd });
+    this.p.push({ path: [o.p0, o.p1, o.p2, o.p3], life: 0, max: o.life || 1.5, delay: o.delay || 0, c: o.c || [1, 0.88, 0.62], s: o.s || 0.2, min: o.min ?? 2, jitter: o.jitter || 0, seed: Math.random(), x: 0, y: 0, z: 0, ease: o.ease ?? 1, persp: o.persp || 0, solid: o.solid || 0, onEnd: o.onEnd });
   }
   burst(x, y, z, n, c, speed = 6, s = 0.12, life = 0.7, delay = 0) {
     for (let i = 0; i < n; i++) {
@@ -216,7 +216,7 @@ export class FX {
       alive.push(p);
       let f = p.life / p.max;
       if (p.path) {
-        let s = p.ease ? f * f * (3 - 2 * f) : f;
+        let s = p.ease === 2 ? f * f * (0.35 + 0.65 * f) : p.ease ? f * f * (3 - 2 * f) : f; // 2: 떨어지듯 처음엔 느리게 점점 빠르게
         // persp: 먼 하늘에서 가까운 땅 쪽으로 곧게 오는 빛 — 화면에서 고른 빠르기로 보이게 (먼 쪽은 순식간에 지나감)
         const [a, b, c, d] = p.path;
         if (p.persp) { s = f / (p.persp * (1 - f) + f); p.x = a.x + (d.x - a.x) * s; p.y = a.y + (d.y - a.y) * s; p.z = a.z + (d.z - a.z) * s; } else {
@@ -231,7 +231,7 @@ export class FX {
         p.vx *= dr; p.vy = p.vy * dr + p.g * dt; p.vz *= dr;
         p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
       }
-      const a = p.path ? Math.min(1, (1 - f) * 4) * Math.min(1, f * 8) : (p.fade ? (1 - f) * (1 - f) : 1);
+      const a = p.path ? (p.solid ? 1 : Math.min(1, (1 - f) * 4) * Math.min(1, f * 8)) : (p.fade ? (1 - f) * (1 - f) : 1);
       P[k * 3] = p.x; P[k * 3 + 1] = p.y; P[k * 3 + 2] = p.z;
       C[k * 3] = p.c[0] * a; C[k * 3 + 1] = p.c[1] * a; C[k * 3 + 2] = p.c[2] * a;
       S[k] = p.s; M[k] = p.min;

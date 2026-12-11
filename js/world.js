@@ -265,7 +265,7 @@ export class World {
           }`)
         .replace('#include <fog_fragment>', `#include <fog_fragment>
           float mist = smoothstep(400.0, 1100.0, dd) * exp(-max(vWp.y + 4.0, 0.0) / 30.0); // 산자락 골짜기에 낮게 깔린 밤안개
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor * 1.25, mist * 0.35);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor * 1.05, mist * 0.3);
           // 먼 산은 공기에 묻혀 면 음영이 흐려짐: 각진 면 대신 겹겹의 어두운 능선 실루엣처럼
           float farK = smoothstep(450.0, 1300.0, dd);
           gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor * (0.42 + 0.3 * mist), farK * 0.6);`);
@@ -503,7 +503,7 @@ export class World {
     g.setAttribute('aO', new THREE.InstancedBufferAttribute(off, 4));
     const U = this.uniforms;
     mesh.material = new THREE.ShaderMaterial({
-      uniforms: { uTime: U.uTime, uCol: { value: new THREE.Color(0.1, 0.135, 0.2) }, fogColor: { value: new THREE.Color() }, fogDensity: { value: 0 } },
+      uniforms: { uTime: U.uTime, uCol: { value: new THREE.Color(0.075, 0.1, 0.15) }, fogColor: { value: new THREE.Color() }, fogDensity: { value: 0 } },
       vertexShader: `attribute vec4 aO; varying vec2 vUv; varying vec4 vO; varying float vD;
         void main(){ vUv = uv; vO = aO; vec3 c = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
           float sw = length(instanceMatrix[0].xyz), sh = length(instanceMatrix[1].xyz);
@@ -517,7 +517,7 @@ export class World {
           vec2 p = vec2(vUv.x * 3.0 + vO.x + uTime * 0.02 * vO.z, vUv.y * 1.2);
           float m = n(p * 1.7) * 0.6 + n(p * 4.1 + 3.0) * 0.4;
           float a = smoothstep(0.0, 0.35, vUv.y) * smoothstep(1.0, 0.45, vUv.y) * smoothstep(0.0, 0.22, vUv.x) * smoothstep(1.0, 0.78, vUv.x);
-          a *= smoothstep(0.25, 0.75, m) * 0.13 * vO.y * smoothstep(8.0, 40.0, vD); // 코앞에선 안 보이게
+          a *= smoothstep(0.25, 0.75, m) * 0.105 * vO.y * smoothstep(8.0, 40.0, vD); // 코앞에선 안 보이게
           if (a < 0.003) discard;
           gl_FragColor = vec4(uCol * (0.8 + 0.4 * m), a); }`,
       transparent: true, depthWrite: false,
@@ -550,7 +550,7 @@ export class World {
   }
 
   _lights() {
-    this.hemi = new THREE.HemisphereLight(0x34466e, 0x0a0c08, 0.46); // 달이 없어도 별빛·하늘빛에 들판이 아주 희미하게 보임 (완전한 검정은 오히려 가짜 같음)
+    this.hemi = new THREE.HemisphereLight(0x34466e, 0x0a0c08, 0.36); // 달이 없어도 별빛·하늘빛에 들판이 아주 희미하게 보임 (완전한 검정은 오히려 가짜 같음)
     this.scene.add(this.hemi);
     this.moonLight = new THREE.DirectionalLight(0xa9bce6, 0.9);
     this.scene.add(this.moonLight);
@@ -561,9 +561,9 @@ export class World {
   update(dt, t, moonDir, dawn, px) {
     this.uniforms.uTime.value = t;
     this.moonLight.position.copy(moonDir).multiplyScalar(500);
-    this.moonLight.intensity = (0.12 + 0.5 * Math.max(0, Math.min(1, moonDir.y * 4))) * (1 - dawn * 0.3) + dawn * 1.4;
+    this.moonLight.intensity = (0.09 + 0.4 * Math.max(0, Math.min(1, moonDir.y * 4))) * (1 - dawn * 0.3) + dawn * 1.4;
     this.moonLight.color.setRGB(0.66 + dawn * 0.34, 0.74 + dawn * 0.06, 0.9 - dawn * 0.3);
-    this.hemi.intensity = 0.46 + dawn * 1.4;
+    this.hemi.intensity = 0.36 + dawn * 1.5;
     this.scene.fog.color.setRGB(0.039 + dawn * 0.2, 0.07 + dawn * 0.17, 0.133 + dawn * 0.2);
     // 반딧불
     const P = this.ffPts.geometry.attributes.position.array, A = this.ffPts.geometry.attributes.aA.array;
