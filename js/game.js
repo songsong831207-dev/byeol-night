@@ -557,9 +557,13 @@ function attackFx(b, t) {
     glow(Pc, 1.2, 0.05); flashAt(Pc, 520 + H * 28, 34 + H, 0.32);
   } else if (style === 'horn') {
     // 들이받기: 부딪친 자리에서 빛의 고리가 땅을 훑고 퍼짐
-    const g = new THREE.Vector3(t.x, terrainH(t.x, t.z) + 0.3, t.z);
+    const g = new THREE.Vector3(t.x, terrainH(t.x, t.z) + 1.1, t.z);
     for (let i = 0; i < 46; i++) { const a = (i / 46) * 6.283; fx.spawn({ x: g.x + Math.cos(a) * 0.8, y: g.y, z: g.z + Math.sin(a) * 0.8, vx: Math.cos(a) * (14 + H * 0.8), vy: 0.4, vz: Math.sin(a) * (14 + H * 0.8), s: 0.7 + H * 0.03, min: 3.5, life: 0.5, c: hot, drag: 0.88 }); }
     for (let i = 0; i < 26; i++) fx.spawn({ x: P.x, y: P.y, z: P.z, vx: f.x * 9 + rand(-4, 4), vy: 2 + Math.random() * 7, vz: f.z * 9 + rand(-4, 4), s: 0.45, min: 2.6, life: 0.7, c: hot, g: -9, drag: 0.94 });
+    // 뿔로 들어 올리듯 아래에서 위로 치켜 긋는 빛의 호
+    const side = Math.sign(f.x * camR.x + f.z * camR.z) || 1, R2 = clamp(H * 0.45, ts * 1.2, H * 0.6);
+    const cc = P.clone().addScaledVector(camR, -side * R2 * 0.55).add(new THREE.Vector3(0, -R2 * 0.15, 0));
+    fx.slash({ c: cc, u: camR.clone().multiplyScalar(side), v: camU, R: R2, a0: -1.4, a1: 1.0, s: 0.9 + H * 0.06, min: 4.5, life: 0.38, sweep: 0.12, col: hot, n: 60 });
     glow(P, 1.3, 0); flashAt(P, 650 + H * 30, 38 + H, 0.35);
   } else if (style === 'blade') {
     // 무기를 크게 휘두름: 어깨 위에서 적 쪽으로 내리긋는 반달 모양 빛의 궤적 (화면을 향한 면이라 어느 쪽에서 봐도 보임)
@@ -571,17 +575,19 @@ function attackFx(b, t) {
     fx.slash({ c, u, v, R: R * 0.88, a0: 1.9, a1: -0.6, s: 0.7 + H * 0.04, min: 3.4, life: 0.3, sweep: 0.16, col: col.map((q) => q * 0.5), n: 70, delay: 0.02 });
     glow(P, 1.2, 0.07); flashAt(P, 700 + H * 30, 42 + H, 0.35, 0.06);
   } else if (style === 'sting') {
-    // 독침·이빨: 번개처럼 꽂히는 짧은 찌르기
-    const s0 = new THREE.Vector3(b.x, b.y + H * 0.6, b.z);
-    fx.streak({ p0: s0, p1: s0.clone().lerp(P, 0.3).add(new THREE.Vector3(0, H * 0.3, 0)), p2: s0.clone().lerp(P, 0.75), p3: P, life: 0.2, s: 0.9, min: 4, c: [0.75, 1, 0.85].map((q, i) => q * 0.5 + hot[i] * 0.5), n: 16, gap: 0.004, ease: 0 });
-    for (let i = 0; i < 18; i++) fx.spawn({ x: P.x, y: P.y, z: P.z, vx: rand(-6, 6), vy: rand(-2, 6), vz: rand(-6, 6), s: 0.35, min: 2.4, life: 0.55, c: [0.7, 1, 0.8], drag: 0.9, delay: 0.14 });
-    glow(P, 0.9, 0.15); flashAt(P, 380 + H * 20, 28 + H, 0.28, 0.12);
+    // 독침: 몸 뒤에서 치켜든 꼬리 끝이 높이 휘어 올라갔다가 적에게 번개처럼 내리꽂힘
+    const tip = new THREE.Vector3(b.x, b.y + H * 0.95, b.z).addScaledVector(f, -H * 0.25);
+    const up = tip.clone().lerp(P, 0.35).add(new THREE.Vector3(0, H * 0.45, 0));
+    const tc = [0.75, 1, 0.85].map((q, i) => q * 0.45 + hot[i] * 0.55);
+    fx.streak({ p0: tip, p1: up, p2: P.clone().add(new THREE.Vector3(0, H * 0.35, 0)), p3: P, life: 0.28, s: 1.2 + H * 0.03, min: 5, c: tc, n: 48, gap: 0.0025, ease: 0 });
+    for (let i = 0; i < 26; i++) fx.spawn({ x: P.x, y: P.y, z: P.z, vx: rand(-7, 7), vy: rand(0, 9), vz: rand(-7, 7), s: 0.4 + H * 0.01, min: 2.6, life: rand(0.4, 0.75), c: [0.7, 1, 0.8], g: -7, drag: 0.9, delay: 0.2 });
+    glow(P, 1.2, 0.2); flashAt(P, 480 + H * 22, 30 + H, 0.3, 0.2);
   } else if (style === 'wing') {
     // 날갯짓: 빛의 깃털 여러 개가 부채꼴로 날아가 꽂힘
     const s0 = new THREE.Vector3(b.x, b.y + H * 0.8, b.z), r = new THREE.Vector3(-f.z, 0, f.x);
     for (let i = -2; i <= 2; i++) {
       const p1 = s0.clone().addScaledVector(r, i * H * 0.35).add(new THREE.Vector3(0, H * 0.4, 0));
-      fx.streak({ p0: s0, p1, p2: P.clone().addScaledVector(r, i * ts * 0.4).add(new THREE.Vector3(0, 2, 0)), p3: P.clone().addScaledVector(r, i * ts * 0.15), life: 0.36, delay: Math.abs(i) * 0.03, s: 0.8, min: 3.4, c: hot, n: 18, gap: 0.006 });
+      fx.streak({ p0: s0, p1, p2: P.clone().addScaledVector(r, i * ts * 0.4).add(new THREE.Vector3(0, 2, 0)), p3: P.clone().addScaledVector(r, i * ts * 0.15), life: 0.42, delay: Math.abs(i) * 0.03, s: 1.0 + H * 0.02, min: 4.5, c: hot, n: 20, gap: 0.006 });
     }
     glow(P, 1, 0.3); flashAt(P, 500 + H * 20, 32 + H, 0.3, 0.3);
   } else {

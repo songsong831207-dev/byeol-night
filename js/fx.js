@@ -174,7 +174,7 @@ export class FX {
       const DP = this.darkPts.geometry.attributes.position.array, DA = this.darkPts.geometry.attributes.aA.array, DS = this.darkPts.geometry.attributes.aSize.array, DE = this.darkPts.geometry.attributes.aE.array;
       let k = 0; const alive = [];
       for (const p of this.d) {
-        if (p.delay > 0) { p.delay -= dt; alive.push(p); continue; }
+        if (p.delay > 0) { p.delay -= dt; if (p.delay > 0) { alive.push(p); continue; } p.life = -p.delay - dt; p.delay = 0; }
         p.life += dt; if (p.life >= p.max) continue; alive.push(p);
         const f = p.life / p.max, dr = Math.pow(p.drag, dt * 60);
         p.vx *= dr; p.vz *= dr; p.vy = p.vy * dr + p.g * dt;
@@ -192,7 +192,8 @@ export class FX {
     let k = 0;
     const alive = [];
     for (const p of this.p) {
-      if (p.delay > 0) { p.delay -= dt; alive.push(p); continue; }
+      // 대기 시간이 프레임 중간에 끝나면 남은 시간만큼 먼저 진행 (프레임마다 알갱이가 뭉쳐 구슬처럼 끊겨 보이지 않게)
+      if (p.delay > 0) { p.delay -= dt; if (p.delay > 0) { alive.push(p); continue; } p.life = -p.delay - dt; p.delay = 0; }
       p.life += dt;
       if (p.life >= p.max) { if (p.onEnd) p.onEnd(p); continue; }
       alive.push(p);
