@@ -547,7 +547,7 @@ function volumeMaterial() {
         float flow = 0.45 + 1.1 * fl * fl;
         vec3 coreC = vec3(1.0, 0.94, 0.82), rimC = vec3(0.55, 0.72, 1.0);
         vec3 c = coreC * core * 0.5 * flow + rimC * rim * 0.42;
-        c = mix(c, c * vec3(1.6, 0.45, 0.4), uHurt * 0.7);
+        c *= 1.0 - uHurt * (0.4 + 0.25 * sin(uTime * 37.0));   // 맞으면 분홍이 아니라 어둠에 먹혀 빛이 깜박이며 꺼짐
         c *= uAlpha * uBright * (0.55 + 0.45 * min(vW, 1.3));
         gl_FragColor = vec4(c, 1.0);
       }`,
@@ -578,7 +578,7 @@ function bodyMaterial() {
         vec2 q = gl_PointCoord * 2.0 - 1.0; float r = dot(q, q);
         float e = exp(-r * 4.0) * vI * uAlpha * uBright;
         vec3 c = mix(vec3(0.62, 0.74, 1.0), vec3(1.0, 0.9, 0.72), vSeed * vSeed);
-        c = mix(c, vec3(1.0, 0.35, 0.3), uHurt * 0.6);
+        c *= 1.0 - uHurt * 0.5;
         gl_FragColor = vec4(c * e * 0.3, 1.0);
       }`,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -607,8 +607,9 @@ function innerStarMaterial() {
         float core = exp(-px * px / (2.2 * uPx * uPx + 0.6));
         float halo = exp(-r * r * 6.0) * vI * 0.35;
         float sp = 0.0;
-        if (vSp > 0.0) { sp = (exp(-abs(uv.y) * vS * 0.2) * (1.0 - abs(uv.x)) + exp(-abs(uv.x) * vS * 0.2) * (1.0 - abs(uv.y))) * vSp; }
-        float e = (core * (0.4 + vI * 1.4) + halo + sp) * uAlpha;
+        // 아주 밝은 별만 가늘고 옅은 십자 (반짝이 스티커처럼 굵게 번지지 않게)
+        if (vSp > 0.0) { sp = (exp(-abs(uv.y) * vS * 0.42) * pow(max(1.0 - abs(uv.x), 0.0), 2.0) + exp(-abs(uv.x) * vS * 0.42) * pow(max(1.0 - abs(uv.y), 0.0), 2.0)) * vSp * 0.3; }
+        float e = (core * (0.4 + min(vI, 1.6) * 1.1) + halo + sp) * uAlpha * smoothstep(1.0, 0.7, r);
         if (e < 0.003) discard;
         gl_FragColor = vec4(vC * e, 1.0);
       }`,
@@ -681,7 +682,7 @@ function lightBodyMaterial(high = true) {
         float band = uK * uSoft;                 // 흐릿한 가장자리 두께
         float flowT = uTime * 0.5;
         float jit = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
-        float E = 0.0, Ew = 0.0, minD = 1e5, tFirst = -1.0, core = 0.0;
+        float E = 0.0, Ew = 0.0, minD = 1e5, tFirst = -1.0, core = 0.0, ft = 0.0;
         vec3 acc = vec3(0.0);
         for (int i = 0; i < ${high ? 72 : 40}; i++) {
           if (t > tEnd) break;
@@ -704,7 +705,7 @@ function lightBodyMaterial(high = true) {
             float fl4 = fl * fl; fl4 *= fl4;
             float e = dens * st * (0.06 + 1.2 * fl4 + 1.5 * deep * deep + 3.2 * vein * (0.3 + deep));
             vec3 c = mix(mix(uCool, uWarm, 0.3), mix(uWarm, vec3(1.0), 0.4), clamp(0.1 + 0.3 * fl * fl + 0.8 * deep, 0.0, 1.0));
-            acc += c * e; E += e; core += dens * deep * st;
+            acc += c * e; E += e; core += dens * deep * st; ft += e * (fl + 0.8 * vein);
             t += st * (0.9 + 0.2 * jit);
           } else {
             t += band * 0.45;
@@ -714,10 +715,12 @@ function lightBodyMaterial(high = true) {
         float k = 1.1 * uSat / (uK / 0.035);
         vec3 col = E > 0.0 ? acc / E * (1.0 - exp(-E * k * 0.5)) * 0.8 : vec3(0.0); // 덜 눌러서 두꺼운 곳에서도 빛결의 밝고 어두움이 남음
         col += mix(uWarm, vec3(1.0), 0.5) * (1.0 - exp(-core * k * 0.5)) * 0.1;   // 가운데 뭉친 밝은 심
+        // 빛이 꽉 차서 평평한 흰 덩어리가 되는 곳(날개를 옆에서 볼 때 등)에도 흐르는 빛결 얼룩을 남김
+        if (E > 0.0) { float tx = ft / E; float mc = max(col.r, max(col.g, col.b)); col *= mix(1.0, 0.45 + 1.1 * clamp(tx, 0.0, 1.0), smoothstep(0.45, 0.85, mc)); }
         // 몸 둘레로 번지는 옅은 빛무리 (테두리 대신 퍼지는 빛)
         float hk = 1.0 / (uK * 2.2);
-        col += mix(uWarm, uCool, 0.4) * exp(-max(minD, 0.0) * hk) * 0.022;
-        col = mix(col, col * vec3(1.7, 0.5, 0.45), uHurt * 0.7);
+        col += mix(uWarm, uCool, 0.4) * exp(-max(minD, 0.0) * hk) * 0.022 * smoothstep(uPad * 0.95, uPad * 0.35, minD);   // 상자 끝에 닿기 전에 0이 되어 네모 테두리가 안 생김
+        col *= 1.0 - uHurt * (0.4 + 0.25 * sin(uTime * 37.0));
         col *= uAlpha * (0.5 + 0.45 * uBright) * uGain;
         if (max(col.r, max(col.g, col.b)) < 0.002) discard;
         vec3 pHit = ro + rd * (tFirst > 0.0 ? tFirst : clamp(t, tb.x, tEnd));

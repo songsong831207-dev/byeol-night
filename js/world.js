@@ -410,7 +410,12 @@ export class World {
           diffuseColor.rgb *= (0.35 + 1.0 * nd * nd) * (0.55 + 0.55 * rim) * (0.85 + 0.3 * th(floor(vTp * 3.0)));`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
           { float ne = 0.006; vec3 gq = vec3(needles(vTp + vec3(ne,0,0)), needles(vTp + vec3(0,ne,0)), needles(vTp + vec3(0,0,ne))) - nd;
-            normal = normalize(normal - (viewMatrix * vec4(gq / ne * 0.012, 0.0)).xyz); }`);
+            normal = normalize(normal - (viewMatrix * vec4(gq / ne * 0.012, 0.0)).xyz); }`)
+        .replace('#include <opaque_fragment>', `
+          // 번쩍임에 바로 맞아도 종이처럼 하얗게 타지 않게: 센 빛만 부드럽게 눌러 바늘잎 결과 초록이 남게
+          { float L = dot(outgoingLight, vec3(0.3, 0.5, 0.2)); float k = 1.0 / (1.0 + L * 2.2);
+            outgoingLight = mix(vec3(L), outgoingLight, 1.0 + 0.8 * (1.0 - k)) * k; outgoingLight = max(outgoingLight, 0.0); }
+          #include <opaque_fragment>`);
     };
     const cardMat = new THREE.MeshStandardMaterial({ map: branchTexture(), vertexColors: true, alphaTest: 0.38, side: THREE.DoubleSide, roughness: 0.95, color: 0x9aa890 });
     cardMat.onBeforeCompile = (sh) => {
@@ -418,7 +423,12 @@ export class World {
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vTint;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTint = fract(sin(dot(vec2(instanceMatrix[3][0], instanceMatrix[3][2]), vec2(12.9898,78.233))) * 43758.5453);');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vTint;')
-        .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= mix(vec3(0.85,0.95,0.9), vec3(1.1,1.0,0.85), vTint);');
+        .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= mix(vec3(0.85,0.95,0.9), vec3(1.1,1.0,0.85), vTint);')
+        .replace('#include <opaque_fragment>', `
+          // 번쩍임에 바로 맞아도 종이처럼 하얗게 타지 않게: 센 빛만 부드럽게 눌러 바늘잎 결과 초록이 남게
+          { float L = dot(outgoingLight, vec3(0.3, 0.5, 0.2)); float k = 1.0 / (1.0 + L * 2.2);
+            outgoingLight = mix(vec3(L), outgoingLight, 1.0 + 0.8 * (1.0 - k)) * k; outgoingLight = max(outgoingLight, 0.0); }
+          #include <opaque_fragment>`);
     };
     // 가까운 숲은 자세한 나무, 먼 숲은 가지 층을 줄인 나무로 빽빽하게 (빈 공터가 보이지 않게)
     kinds.push(coniferCards(mulberry(51), 13, 5), coniferCards(mulberry(63), 11, 5));
