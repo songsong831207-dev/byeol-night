@@ -523,7 +523,7 @@ function killDemon(d, dir) {
   d.alive = false; d.dead = 0; G.kills++;
   const cy = d.y + d.alt + d.size * 0.4, boss = d.T.boss;
   // 어둠이 산산이 흩어지고, 그 속에 갇혀 있던 빛 알갱이가 하늘로 풀려 올라감
-  fx.darkBurst(d.x, cy, d.z, boss ? 220 : Q.high ? 60 : 30, boss ? 16 : 7 + d.size, d.size * (boss ? 0.5 : 0.42), boss ? 2.2 : 1.4, dir);
+  fx.darkBurst(d.x, cy, d.z, boss ? 220 : Q.high ? 60 : 30, boss ? 16 : 7 + d.size, d.size * (boss ? 0.5 : 0.42), boss ? 2.2 : 1.4, dir, 0, 0.12, d.size * 1.1); // 죽을 때는 몸 전체에서 흩어지고 잉걸은 몇 조각만 (한데 몰리면 주황 덩어리가 됨)
   fx.burst(d.x, cy, d.z, boss ? 160 : 18, [0.75, 0.8, 1], boss ? 14 : 4, boss ? 0.5 : 0.16, 1.2);
   for (let i = 0; i < (boss ? 60 : 10); i++) fx.spawn({ x: d.x + rand(-1, 1) * d.size * 0.5, y: cy, z: d.z + rand(-1, 1) * d.size * 0.5, vx: rand(-1, 1), vy: 3 + Math.random() * 5, vz: rand(-1, 1), s: 0.12, min: 1.6, life: 1.6 + Math.random(), c: [0.85, 0.9, 1], drag: 0.97, g: 0.6, delay: 0.1 + Math.random() * 0.3 });
   fx.flash(d.x, cy + 2, d.z, [0.85, 0.88, 1], boss ? 3000 : 500, boss ? 90 : 35, boss ? 0.9 : 0.4);
