@@ -3,53 +3,68 @@ import * as THREE from 'three';
 import { terrainH } from './util.js';
 
 export const DEMON_TYPES = {
-  crawler: { ko: '기어 오는 그림자', hp: 19, speed: 4.2, dmg: 5, size: 1.8, n: 110, atkInterval: 1.2, range: 2.6 },
-  wolf: { ko: '연기 늑대', hp: 15, speed: 9.5, dmg: 4, size: 2.0, n: 130, atkInterval: 0.8, range: 2.6 },
-  wraith: { ko: '덩치 망령', hp: 150, speed: 2.6, dmg: 14, size: 4.2, n: 260, atkInterval: 1.6, range: 3.6 },
-  bat: { ko: '별 먹는 박쥐', hp: 16, speed: 11, dmg: 0, size: 1.6, n: 90, atkInterval: 1, range: 2, fly: true },
-  giant: { ko: '그믐 거인', hp: 1400, speed: 2.6, dmg: 40, size: 14, n: 900, atkInterval: 2.2, range: 8, boss: true },
-  lord: { ko: '밤의 군주', hp: 3600, speed: 3.2, dmg: 60, size: 18, n: 1300, atkInterval: 2.0, range: 10, boss: true },
+  // 전부 사람 꼴의 악귀. 잔챙이는 떼로 빠르게 달려오고, 센 놈(검귀·거인·군주)은 칼을 씀
+  crawler: { ko: '그림자 졸개', hp: 17, speed: 7.2, dmg: 4, size: 2.5, n: 200, atkInterval: 1.0, range: 2.4 },
+  wolf: { ko: '질주귀', hp: 13, speed: 11.5, dmg: 3, size: 2.3, n: 180, atkInterval: 0.7, range: 2.4 },
+  wraith: { ko: '검귀', hp: 170, speed: 6, dmg: 13, size: 3.9, n: 320, atkInterval: 1.3, range: 3.4, sword: true, named: true },
+  bat: { ko: '날개 악귀', hp: 16, speed: 11, dmg: 0, size: 2.0, n: 160, atkInterval: 1, range: 2, fly: true },
+  giant: { ko: '그믐 거인', hp: 1500, speed: 3.6, dmg: 40, size: 13, n: 900, atkInterval: 2.0, range: 8, boss: true, sword: true, named: true },
+  lord: { ko: '밤의 군주', hp: 3800, speed: 4, dmg: 60, size: 16, n: 1300, atkInterval: 1.8, range: 10, boss: true, sword: true, named: true },
 };
 
 const R = () => Math.random();
 function gauss() { return (R() + R() + R() - 1.5) / 1.5; }
 
-// 종마다 연기 입자가 모이는 자리 (앞=x, 위=y). 크기 1 기준
+// 사람 꼴 뼈대 (키 1 기준, 앞=x, 위=y, 옆=z). 부위: 0 몸통 1 머리 2 왼팔 3 오른팔 4 왼다리 5 오른다리 6 칼 7·8 날개 9 망토
+export const PART = { torso: 0, head: 1, armL: 2, armR: 3, legL: 4, legR: 5, blade: 6, wingL: 7, wingR: 8, cloak: 9 };
+const BODY = {
+  //        엉덩이 어깨  어깨폭 팔길이 몸폭  몸두께 굵기  기본숙임 칼길이
+  crawler: { hip: 0.42, sh: 0.74, shW: 0.2, arm: 0.42, tw: 0.15, td: 0.1, bulk: 1.25, lean: 0.55, blade: 0 },
+  wolf: { hip: 0.5, sh: 0.8, shW: 0.15, arm: 0.36, tw: 0.1, td: 0.07, bulk: 0.85, lean: 0.25, blade: 0 },
+  wraith: { hip: 0.48, sh: 0.8, shW: 0.17, arm: 0.36, tw: 0.12, td: 0.08, bulk: 1, lean: 0.12, blade: 0.62 },
+  bat: { hip: 0.5, sh: 0.78, shW: 0.13, arm: 0.33, tw: 0.09, td: 0.07, bulk: 0.8, lean: 0.2, blade: 0 },
+  giant: { hip: 0.46, sh: 0.79, shW: 0.2, arm: 0.38, tw: 0.15, td: 0.1, bulk: 1.3, lean: 0.15, blade: 0.75 },
+  lord: { hip: 0.48, sh: 0.8, shW: 0.18, arm: 0.37, tw: 0.13, td: 0.09, bulk: 1.1, lean: 0.05, blade: 0.85 },
+};
+export function bodyOf(type) { return BODY[type]; }
 function anchors(type, n) {
-  const out = [];
+  const B = BODY[type], out = [];
+  const W = { torso: 0.3, head: 0.1, arm: 0.2, leg: 0.22, extra: 0.18 };
   for (let i = 0; i < n; i++) {
-    let p, edge = R() < 0.25;
-    const k = R();
-    switch (type) {
-      case 'crawler':
-        // 등이 굽은 낮은 몸 + 앞으로 길게 뻗어 땅을 짚는 두 팔과 벌어진 손가락 (늑대와 윤곽이 다르게)
-        if (k < 0.55) { const u = gauss(); p = [u * 0.6 - 0.1, 0.16 + Math.abs(gauss()) * 0.22 + Math.max(0, 0.25 - Math.abs(u + 0.15) * 0.4), gauss() * 0.42]; }
-        else if (k < 0.85) { const side = R() < 0.5 ? -1 : 1, u = R(); p = [0.2 + u * 0.75, 0.42 * Math.sin((1 - u) * 2.2) * (1 - u * 0.5) + 0.04, side * (0.22 + u * 0.2) + gauss() * 0.03]; edge = u > 0.7; }
-        else { const side = R() < 0.5 ? -1 : 1, f = Math.floor(R() * 4) - 1.5, u = R(); p = [0.95 + u * 0.22, 0.03, side * 0.42 + f * 0.07 * (0.5 + u)]; edge = true; }
-        break;
-      case 'wolf':
-        // 등줄기 몸통, 앞으로 내민 머리와 긴 주둥이, 쫑긋한 두 귀, 네 다리, 부푼 꼬리
-        if (k < 0.42) p = [gauss() * 0.5, 0.62 + gauss() * 0.11, gauss() * 0.15];
-        else if (k < 0.55) p = [0.62 + R() * 0.24, 0.8 + gauss() * 0.06, gauss() * 0.09];
-        else if (k < 0.61) { const u = R(); p = [0.85 + u * 0.24, 0.76 - u * 0.06 + gauss() * 0.025, gauss() * 0.04]; }
-        else if (k < 0.66) { const side = R() < 0.5 ? -1 : 1, u = R(); p = [0.66 + u * 0.03, 0.9 + u * 0.16, side * (0.07 - u * 0.03)]; edge = true; }
-        else if (k < 0.88) { const leg = Math.floor(R() * 4); p = [(leg < 2 ? 0.4 : -0.4) + gauss() * 0.04, R() * 0.55, (leg % 2 ? 0.13 : -0.13)]; }
-        else { const u = R(); p = [-0.5 - u * 0.55, 0.62 - u * 0.12 + gauss() * 0.05, gauss() * (0.05 + u * 0.06)]; }
-        break;
-      case 'wraith': case 'giant': case 'lord': {
-        if (k < 0.5) { const y = R(); p = [gauss() * (0.18 + (1 - y) * 0.22), y * 0.78, gauss() * (0.14 + (1 - y) * 0.2)]; }
-        else if (k < 0.62) p = [0.04 + gauss() * 0.08, 0.86 + gauss() * 0.06, gauss() * 0.08];
-        else if (k < 0.92) { const side = R() < 0.5 ? -1 : 1, u = R(); p = [0.12 + u * 0.38, 0.72 - u * 0.32, side * (0.2 + u * 0.12)]; if (u > 0.85) edge = true; }
-        else { p = [gauss() * 0.3, R() * 0.1, gauss() * 0.3]; }
-        if (type === 'lord' && R() < 0.05) { const a = R() * 6.28; p = [Math.cos(a) * 0.07, 0.97 + R() * 0.07, Math.sin(a) * 0.07]; edge = true; }
-        break;
+    let p, part, edge = R() < 0.18;
+    const k = R(), side = R() < 0.5 ? -1 : 1;
+    if (k < W.torso) { // 몸통: 어깨 쪽이 넓은 상체
+      const u = R(); part = 0;
+      p = [gauss() * B.td * (0.8 + 0.3 * u), B.hip + u * (B.sh - B.hip + 0.04), gauss() * B.tw * (0.7 + 0.45 * u)];
+    } else if (k < W.torso + W.head) { // 머리 (+ 뿔·왕관)
+      part = 1; const hr = 0.062 * (type === 'crawler' ? 1.15 : 1);
+      p = [0.02 + gauss() * hr * 0.8, B.sh + 0.11 + gauss() * hr * 0.8, gauss() * hr * 0.75];
+      if (R() < 0.22 && type !== 'bat') { // 뿔 두 개 (군주는 왕관)
+        const u = R(); edge = true;
+        if (type === 'lord') { const a = R() * 6.283; p = [Math.cos(a) * 0.06, B.sh + 0.18 + u * 0.07 * (0.5 + 0.5 * Math.abs(Math.sin(a * 3))), Math.sin(a) * 0.06]; }
+        else p = [0.01 - u * 0.05, B.sh + 0.16 + u * 0.1, side * (0.04 + u * 0.035)];
       }
-      case 'bat':
-        if (k < 0.3) p = [gauss() * 0.15, gauss() * 0.1, gauss() * 0.1];
-        else { const side = R() < 0.5 ? -1 : 1, u = R(); p = [-u * 0.25 + gauss() * 0.05, gauss() * 0.04, side * (0.12 + u * 0.75)]; }
-        break;
+    } else if (k < W.torso + W.head + W.arm) { // 팔 (어깨→손), 졸개는 긴 손톱
+      part = side < 0 ? 2 : 3; const u = R(), r = 0.032 * B.bulk * (1 - u * 0.3);
+      p = [gauss() * r, B.sh - 0.02 - u * B.arm, side * B.shW + gauss() * r];
+      if (!B.blade && R() < 0.25) { const f = Math.floor(R() * 3) - 1, v = R(); p = [0.02 + v * 0.08, B.sh - B.arm - 0.02 - v * 0.09, side * B.shW + f * 0.022]; edge = true; }
+    } else if (k < W.torso + W.head + W.arm + W.leg) { // 다리 (엉덩이→발)
+      part = side < 0 ? 4 : 5; const u = R(), r = 0.04 * B.bulk * (1 - u * 0.35);
+      p = [gauss() * r + (u > 0.93 ? (u - 0.93) * 1.2 : 0), B.hip - u * B.hip, side * 0.075 * B.bulk + gauss() * r];
+    } else if (B.blade) { // 오른손에 쥔 칼: 손에서 앞으로 (팔 기준), 날은 검붉게 탐
+      part = 6; const u = R(), hand = [0, B.sh - B.arm - 0.02];
+      if (u < 0.1) p = [hand[0] + gauss() * 0.015, hand[1] + gauss() * 0.02, B.shW + gauss() * 0.04]; // 손잡이·코등이
+      else { const L = (u - 0.1) / 0.9 * B.blade, be = -0.55; p = [hand[0] + Math.cos(be) * L + gauss() * 0.006, hand[1] + Math.sin(be) * L + gauss() * 0.012, B.shW + gauss() * 0.006]; edge = R() < 0.6; }
+      if (R() < 0.4) { part = 9; const v = R(); p = [-0.06 - v * 0.1, B.sh - v * (B.sh - 0.15), gauss() * B.tw * (1 + v * 0.6)]; edge = v > 0.8; } // 너덜너덜한 망토 자락
+    } else if (type === 'bat') { // 등에서 펼친 날개
+      part = side < 0 ? 7 : 8; const u = R(), v = R();
+      p = [-0.06 - u * 0.08, B.sh + 0.1 - u * 0.22 - v * (0.3 - u * 0.15), side * (0.08 + u * 0.62)]; edge = v > 0.85 || u > 0.9;
+    } else if (type === 'crawler') { // 굽은 등에 솟은 가시 연기
+      part = 0; const u = R(); p = [-0.05 - R() * 0.06, B.sh - u * 0.25 + 0.05, gauss() * 0.05]; edge = true;
+    } else { // 질주귀: 머리 뒤로 흩날리는 갈기
+      part = 1; const u = R(); p = [-0.04 - u * 0.2, B.sh + 0.12 - u * 0.08, gauss() * 0.05]; edge = u > 0.5;
     }
-    out.push({ p, edge, seed: R() });
+    out.push({ p, part, edge, seed: R() });
   }
   return out;
 }
@@ -130,6 +145,7 @@ export class DemonSystem {
     this.list = [];
     this.omens = []; // 큰 무리 앞에 숲 속에서 먼저 뜨는 붉은 눈 {x,y,z,a,s}
     this.anchorCache = {};
+    this._q = [0, 0, 0];
   }
 
   spawn(type, x, z) {
@@ -145,6 +161,7 @@ export class DemonSystem {
   }
 
   update(dt, t, camera) {
+    dt = dt || 0;
     const P = this.points.geometry.attributes.position.array, A = this.points.geometry.attributes.aA.array;
     const E = this.points.geometry.attributes.aE.array, S = this.points.geometry.attributes.aS.array, Lt = this.points.geometry.attributes.aL.array;
     const EP = this.eyes.geometry.attributes.position.array, EA = this.eyes.geometry.attributes.aA.array, ES = this.eyes.geometry.attributes.aS.array;
@@ -157,65 +174,67 @@ export class DemonSystem {
       const sz = d.size * (d.alive ? 0.62 + 0.38 * Math.max(0, d.hp / d.maxHp) : 1); // 빛에 맞을수록 깎여 작아짐
       const grow = Math.min(1, d.spawnT * 0.8);
       const fade = d.alive ? grow : Math.max(0, 1 - d.dead);
-      const flap = d.type === 'bat' ? Math.sin(t * 14 + d.seed) : 0;
+      const ps = this._pose(d, dt, t);
       // 근처 신수에게서 받는 빛 (가까울수록, 신수가 클수록)
       let lit = 0;
       for (const L of this.lights) { const dx = d.x - L.x, dy = d.y + d.alt + sz * 0.5 - L.y, dz = d.z - L.z; lit += (L.r * L.r) / (dx * dx + dy * dy + dz * dz + 1); }
       lit = Math.min(1, lit * 0.9) * (d.alive ? 1 : 0.5);
+      if (this.debugLit) lit = this.debugLit; // 화면 확인용
+      const by = d.y + d.alt + ps.bob * sz;
       for (let i = (d.seed | 0) % step; i < an.length && k < this.max; i += step) {
         const a = an[i];
-        let lx = a.p[0], ly = a.p[1], lz = a.p[2];
-        if (d.type === 'bat') ly += Math.abs(lz) * flap * 0.6;
-        if (d.type === 'wolf' && a.p[1] < 0.55 && Math.abs(a.p[0]) > 0.2) lx += Math.sin(t * 9 + (a.p[0] > 0 ? 0 : 3) + (a.p[2] > 0 ? 1.5 : 0)) * 0.12;
-        if (d.type === 'crawler') lx += Math.sin(t * 3 + a.seed * 6) * 0.06;
+        const q = this._tf(a, ps, this._q);
+        let lx = q[0], ly = q[1], lz = q[2];
         // 연기가 위로 피어오르다 사라짐
         const life = (t * (0.25 + a.seed * 0.35) + a.seed * 7) % 1;
-        const tx = Math.sin(t * 1.9 + a.seed * 30) * 0.08 + Math.sin(t * 0.7 + a.seed * 11) * 0.06;
-        const tz = Math.cos(t * 1.6 + a.seed * 21) * 0.08;
-        lx += tx; lz += tz; ly += life * (a.edge ? 0.35 : 0.12);
+        const jit = a.part === 6 ? 0.004 : a.part === 9 || a.part >= 7 ? 0.03 : 0.014; // 팔다리·칼은 또렷하게, 망토·날개는 너울거림
+        const tx = Math.sin(t * 1.9 + a.seed * 30) * jit + Math.sin(t * 0.7 + a.seed * 11) * jit * 0.7;
+        const tz = Math.cos(t * 1.6 + a.seed * 21) * jit;
+        lx += tx; lz += tz; ly += life * (a.part === 6 ? 0.01 : a.edge ? 0.12 : 0.035);
         let wx = lx * sz, wy = ly * sz, wz = lz * sz;
         if (!d.alive) { const s = 1 + d.dead * 2.5; wx *= s; wz *= s; wy = wy * (1 + d.dead) + d.dead * 3 * a.seed * sz; }
         P[k * 3] = d.x + wx * cy + wz * sy;
-        P[k * 3 + 1] = d.y + d.alt + wy;
+        P[k * 3 + 1] = by + wy;
         P[k * 3 + 2] = d.z - wx * sy + wz * cy;
-        A[k] = fade * (1 - life * life) * (a.edge ? 0.6 : 0.95) * (d.hitFlash > 0 ? 0.9 : 1);
+        A[k] = fade * (1 - life * life) * (a.part === 6 ? 0.9 : a.edge ? 0.6 : 0.95) * (d.hitFlash > 0 ? 0.9 : 1);
         // 맞은 자리는 연기 몸 전체가 아니라 조각조각 타들어 감: 잉걸 몇 점이 깜박이며 옮겨 다님
         const burn = d.hitFlash > 0 ? ((a.seed * 13.7 + Math.floor(t * 9) * 0.618) % 1 < (a.edge ? 0.8 : 0.4) ? 1 : 0.1) : 0;
-        E[k] = d.alive ? (a.edge ? 0.8 : 0.14) + d.hitFlash * 10 * burn : 0; // 가장자리 연기의 검붉은 기운을 조금 더: 어두운 숲 앞에서도 무리의 윤곽이 읽히게
+        E[k] = d.alive ? (a.part === 6 ? (a.edge ? 2.2 : 1.1) + ps.swingGlow : a.edge ? 0.8 : 0.14) + d.hitFlash * 10 * burn : 0; // 가장자리 연기의 검붉은 기운을 조금 더: 어두운 숲 앞에서도 무리의 윤곽이 읽히게
         Lt[k] = lit * (a.edge ? 0.9 : 0.12);
-        S[k] = sz * (0.095 + a.seed * 0.1) * (d.type === 'bat' ? 0.7 : 1) * sk;
+        S[k] = sz * (a.part === 6 ? 0.022 + a.seed * 0.014 : a.part === 0 || a.part === 9 || a.part >= 7 ? 0.045 + a.seed * 0.045 : 0.03 + a.seed * 0.028) * sk;
         k++;
       }
       // 몸에서 풀려 나와 바람에 흩어지는 연기 꼬리 (형체 경계를 흐림)
-      const nw = Math.round(an.length * (d.T.boss ? 0.35 : 0.5));
+      const nw = Math.round(an.length * (d.T.boss ? 0.16 : 0.1));
       for (let i = 0; i < nw && k < this.max; i += step) {
         const a = an[(i * 7) % an.length], sd = (a.seed * 13.7 + i * 0.618) % 1;
+        if (a.part === 6) continue;
         const life = (t * (0.16 + sd * 0.18) + sd * 11) % 1;
-        let lx = a.p[0], ly = a.p[1], lz = a.p[2];
-        const curl = life * 0.22;
+        const q = this._tf(a, ps, this._q);
+        let lx = q[0], ly = q[1], lz = q[2];
+        const curl = life * 0.16;
         lx += Math.sin(life * 7 + sd * 20) * curl; lz += Math.cos(life * 6 + sd * 15) * curl;
-        ly += life * (0.22 + sd * 0.3) + life * life * 0.18;
+        ly += life * (0.14 + sd * 0.2) + life * life * 0.12;
         let wx = lx * sz, wy = ly * sz, wz = lz * sz;
         if (!d.alive) { const sc = 1 + d.dead * 2.5; wx *= sc; wz *= sc; wy = wy * (1 + d.dead) + d.dead * 3 * sd * sz; }
-        const drift = life * life * sz * 0.9;
+        const drift = life * life * sz * 0.45;
         P[k * 3] = d.x + wx * cy + wz * sy + drift * 0.8;
-        P[k * 3 + 1] = d.y + d.alt + wy;
+        P[k * 3 + 1] = by + wy;
         P[k * 3 + 2] = d.z - wx * sy + wz * cy + drift * 0.35;
         A[k] = fade * Math.sin(Math.PI * life) * (0.16 + 0.12 * (1 - sd)) * (d.hitFlash > 0 ? 0.9 : 1);
         E[k] = d.alive ? 0.22 * (1 - life) : 0;
         Lt[k] = lit * 0.8;
-        S[k] = sz * (0.08 + 0.2 * life + sd * 0.05) * (d.type === 'bat' ? 0.7 : 1) * sk;
+        S[k] = sz * (0.04 + 0.12 * life + sd * 0.03) * sk;
         k++;
       }
       // 눈
       if (ek < EYE_MAX - 2 && fade > 0.02) {
-        const ex = d.type === 'wolf' ? 0.86 : d.type === 'crawler' ? 0.55 : d.type === 'bat' ? 0.15 : 0.1;
-        const ey = d.type === 'wolf' ? 0.82 : d.type === 'crawler' ? 0.3 : d.type === 'bat' ? 0.05 : 0.88;
-        const ez = d.type === 'bat' ? 0.05 : d.type === 'wolf' ? 0.06 : 0.07;
+        const B = bodyOf(d.type);
         const blink = Math.sin(t * 0.9 + d.seed) > 0.97 ? 0.1 : 1;
         for (const s of [-1, 1]) {
-          const wx = ex * sz, wy = ey * sz, wz = s * ez * sz;
-          EP[ek * 3] = d.x + this._rx(wx, wz, d.yaw); EP[ek * 3 + 1] = d.y + d.alt + wy; EP[ek * 3 + 2] = d.z + this._rz(wx, wz, d.yaw);
+          const q = this._tf({ p: [0.075, B.sh + 0.12, s * 0.026], part: 1 }, ps, this._q);
+          const wx = q[0] * sz, wy = q[1] * sz, wz = q[2] * sz;
+          EP[ek * 3] = d.x + this._rx(wx, wz, d.yaw); EP[ek * 3 + 1] = by + wy; EP[ek * 3 + 2] = d.z + this._rz(wx, wz, d.yaw);
           EA[ek] = fade * blink * (d.T.boss ? 1.5 : 1); ES[ek] = Math.max(0.5, sz * 0.22);
           ek++;
         }
@@ -247,6 +266,56 @@ export class DemonSystem {
     this.eyes.geometry.setDrawRange(0, ek);
     for (const n of ['position', 'aA', 'aS']) this.eyes.geometry.attributes[n].needsUpdate = true;
     this.mat.uniforms.uTime.value = t;
+  }
+  // 자세: 달리기(팔다리 엇갈려 흔듦), 칼 휘두르기(머리 위로 들었다 내리벰), 공중에 뜨면 다리 접기, 날개 퍼덕임
+  _pose(d, dt, t) {
+    const B = BODY[d.type], ps = d.ps || (d.ps = { bob: 0, swingGlow: 0, H: B.hip, S: B.sh });
+    if (d.px === undefined) { d.px = d.x; d.pz = d.z; d.ph = d.seed; d.runK = 0; }
+    const v = dt > 0 ? Math.hypot(d.x - d.px, d.z - d.pz) / dt : 0; d.px = d.x; d.pz = d.z;
+    const vk = Math.min(1.3, v / Math.max(2, d.T.speed));
+    d.runK += (Math.min(1, vk) - d.runK) * Math.min(1, dt * 8);
+    d.ph += dt * Math.min(30, v) / (d.size * 0.42);
+    const run = d.runK, sp = Math.sin(d.ph);
+    let legL = sp * 0.8 * run, legR = -legL;
+    let lean = B.lean + run * (d.type === 'wolf' ? 0.45 : 0.25);
+    let armL = -legL * 0.9 + 0.15, armR = -legR * 0.9 + 0.15;
+    if (d.type === 'wolf' && run > 0.5) { armL = -1.1 + sp * 0.2; armR = -1.1 - sp * 0.2; } // 팔을 뒤로 젖히고 내달림
+    if (B.blade) armR = 0.55 + legL * 0.3; // 칼은 앞으로 낮게 겨눔
+    if (d.type === 'crawler') { armL += 0.35; armR += 0.35; }
+    ps.bob = Math.abs(Math.sin(d.ph)) * 0.035 * run;
+    // 공격: d.swing 0→0.5초. 0~0.15 들어 올림, 0.15~0.27 내리침, 그 뒤 거둠
+    ps.swingGlow = 0;
+    if (d.swing !== undefined && d.swing < 0.6) {
+      d.swing += dt; const w = d.swing;
+      const up = 2.7, down = -0.35;
+      const ang = w < 0.15 ? (w / 0.15) * up : w < 0.27 ? up + (down - up) * ((w - 0.15) / 0.12) : down * (1 - Math.min(1, (w - 0.27) / 0.3));
+      const k = w < 0.27 ? 1 : 1 - Math.min(1, (w - 0.27) / 0.3);
+      armR = armR * (1 - k) + ang * k;
+      if (!B.blade) armL = armL * (1 - k) + (ang - 0.3) * k; // 맨손은 두 팔로 할퀴기
+      lean += (w > 0.12 && w < 0.4 ? 0.35 : -0.1) * k;
+      if (B.blade && w > 0.12 && w < 0.32) ps.swingGlow = 2.5;
+    }
+    if (d.clash) { armR = 1.5 + Math.sin(t * 40) * 0.05; armL = 1.3; lean = 0.45; legL = 0.5; legR = -0.6; } // 힘겨루기: 칼을 맞대고 버팀
+    if (d.alt > 0.5 && d.type !== 'bat') { legL = 0.9; legR = 0.3; } // 공중: 다리 접음
+    if (d.hitFlash > 0.15 && !d.T.boss) lean -= 0.3 * d.hitFlash; // 맞으면 몸이 젖혀짐
+    if (d.type === 'bat') { lean = 0.9 + 0.2 * Math.sin(t * 2 + d.seed); legL = 0.3; legR = 0.2; armL = 0.6; armR = 0.6; }
+    ps.lean = lean; ps.cl = Math.cos(lean); ps.sl = Math.sin(lean);
+    ps.caL = Math.cos(armL); ps.saL = Math.sin(armL); ps.caR = Math.cos(armR); ps.saR = Math.sin(armR);
+    ps.clL = Math.cos(legL); ps.slL = Math.sin(legL); ps.clR = Math.cos(legR); ps.slR = Math.sin(legR);
+    ps.flap = d.type === 'bat' ? Math.sin(t * 13 + d.seed) : 0;
+    ps.cloak = 0.15 + run * 0.6;
+    ps.H = B.hip; ps.S = B.sh;
+    return ps;
+  }
+  _tf(a, ps, out) {
+    let x = a.p[0], y = a.p[1], z = a.p[2];
+    const pt = a.part, H = ps.H, S = ps.S;
+    if (pt === 2 || pt === 3 || pt === 6) { const c = pt === 2 ? ps.caL : ps.caR, s = pt === 2 ? ps.saL : ps.saR, dy = y - S; const nx = x * c - dy * s; y = S + x * s + dy * c; x = nx; }
+    else if (pt === 4 || pt === 5) { const c = pt === 4 ? ps.clL : ps.clR, s = pt === 4 ? ps.slL : ps.slR, dy = y - H; const nx = x * c - dy * s; y = H + x * s + dy * c; x = nx; }
+    else if (pt === 7 || pt === 8) y += Math.abs(z) * ps.flap * 0.7;
+    else if (pt === 9) x -= (S - y) * ps.cloak * 0.5;
+    if (pt !== 4 && pt !== 5) { const dy = y - H; const nx = x * ps.cl + dy * ps.sl; y = H - x * ps.sl + dy * ps.cl; x = nx; }
+    out[0] = x; out[1] = y; out[2] = z; return out;
   }
   // 로컬(앞=x) → 세계 회전 (yaw: +x축 기준 반시계)
   _rx(x, z, yaw) { return x * Math.cos(yaw) + z * Math.sin(yaw); }

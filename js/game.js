@@ -718,8 +718,8 @@ function darkLunge(d, tgt) {
   // 할퀸 자국: 기는 그림자는 세 줄, 늑대는 위아래로 무는 두 줄, 망령·거인은 크게 내리긋는 반달
   const R = clamp(H * 0.32, 2.5, 9) * (d.T.boss ? 1.8 : d.type === 'wraith' ? 1.3 : 1), sw = (0.7 + H * 0.05) * (d.T.boss ? 1.6 : 1);
   const u = camR, v = camU;
-  if (d.type === 'wolf') {
-    for (const sg of [-1, 1]) { const mm = sg * Math.PI * 0.5, rad = new THREE.Vector3().addScaledVector(u, Math.cos(mm)).addScaledVector(v, Math.sin(mm)); fx.redSlash({ c: P.clone().addScaledVector(rad, -R * 0.85), u, v, R, a0: mm - 0.9, a1: mm + 0.9, s: sw, life: 0.42, sweep: 0.08, n: 40, delay: 0.04 }); }
+  if (d.type === 'wolf') { // 질주귀: 두 손톱으로 X자 할퀴기
+    for (const sg of [-1, 1]) { const mm = Math.PI * 0.5 + sg * 0.75, rad = new THREE.Vector3().addScaledVector(u, Math.cos(mm)).addScaledVector(v, Math.sin(mm)); fx.redSlash({ c: P.clone().addScaledVector(rad, -R * 0.9), u, v, R, a0: mm - 0.7, a1: mm + 0.7, s: sw, life: 0.42, sweep: 0.07, n: 40, delay: 0.03 + (sg + 1) * 0.04 }); }
   } else if (d.type === 'crawler') {
     const m = 0.8 + rand(-0.25, 0.25), rad = new THREE.Vector3().addScaledVector(u, Math.cos(m)).addScaledVector(v, Math.sin(m));
     for (const i of [-1, 0, 1]) fx.redSlash({ c: P.clone().addScaledVector(rad, -(R - i * R * 0.22)), u, v, R, a0: m - 0.9, a1: m + 0.9, s: sw, life: 0.42, sweep: 0.08, n: 36, delay: 0.03 + (i + 1) * 0.02 });
@@ -1013,7 +1013,7 @@ function combatUpdate(dt) {
       if (dist < d.T.range + d.size * 0.3 + tgt.body.scaleK * 1.5) {
         spd = 0;
         if (d.atkCd <= 0) {
-          d.atkCd = d.T.atkInterval;
+          d.atkCd = d.T.atkInterval; d.swing = 0;
           // 덮치기: 늑대는 높이 뛰어올라, 기는 그림자는 낮게 몸을 날려 달려들고, 큰 놈은 몸을 앞으로 내던짐 → 닿는 순간 공격
           const ux = (tx - d.x) / (dist || 1), uz = (tz - d.z) / (dist || 1);
           if (!d.T.boss) { const p = d.type === 'wolf' ? 13 : d.type === 'crawler' ? 9 : 5; d.kbx = ux * p; d.kbz = uz * p; if (d.type === 'wolf' || d.type === 'crawler') d.vy = d.type === 'wolf' ? 9 : 5; }
@@ -1523,7 +1523,7 @@ if (DEV.has('dev')) {
     }
     if (DEV.has('step')) G.fixedDt = +DEV.get('step');
     if (DEV.has('relic')) offerRelic(() => {});
-    window.__dbg = { demons, G, camera, sky, S, STARS, conById, fx, attackFx, damageDemon, step, summon, view, GRADE_VIS, bloom, LINK, startLink, moveLink, updateScreen, scr, drag: (d) => { drag = d; } };
+    window.__dbg = { world, terrainH, demons, G, camera, sky, S, STARS, conById, fx, attackFx, damageDemon, step, summon, view, GRADE_VIS, bloom, LINK, startLink, moveLink, updateScreen, scr, drag: (d) => { drag = d; } };
     if (DEV.has('hidehud')) document.querySelectorAll('#hint,#label,#banner,#clock,#hud,#compass,#hill,#skip,#shards,#titleText,#title,.edge').forEach((e) => (e.style.display = 'none'));
   }, 200);
 }
