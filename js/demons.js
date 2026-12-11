@@ -3,8 +3,8 @@ import * as THREE from 'three';
 import { terrainH } from './util.js';
 
 export const DEMON_TYPES = {
-  crawler: { ko: '기어 오는 그림자', hp: 26, speed: 4.2, dmg: 5, size: 1.8, n: 110, atkInterval: 1.2, range: 2.6 },
-  wolf: { ko: '연기 늑대', hp: 20, speed: 9.5, dmg: 4, size: 2.0, n: 130, atkInterval: 0.8, range: 2.6 },
+  crawler: { ko: '기어 오는 그림자', hp: 19, speed: 4.2, dmg: 5, size: 1.8, n: 110, atkInterval: 1.2, range: 2.6 },
+  wolf: { ko: '연기 늑대', hp: 15, speed: 9.5, dmg: 4, size: 2.0, n: 130, atkInterval: 0.8, range: 2.6 },
   wraith: { ko: '덩치 망령', hp: 150, speed: 2.6, dmg: 14, size: 4.2, n: 260, atkInterval: 1.6, range: 3.6 },
   bat: { ko: '별 먹는 박쥐', hp: 16, speed: 11, dmg: 0, size: 1.6, n: 90, atkInterval: 1, range: 2, fly: true },
   giant: { ko: '그믐 거인', hp: 1400, speed: 2.6, dmg: 40, size: 14, n: 900, atkInterval: 2.2, range: 8, boss: true },
@@ -54,6 +54,7 @@ function anchors(type, n) {
   return out;
 }
 
+const EYE_MAX = 1600;
 export class DemonSystem {
   constructor(scene, quality) {
     this.scene = scene;
@@ -98,13 +99,13 @@ export class DemonSystem {
     scene.add(this.points);
     // 붉은 눈
     const eg = new THREE.BufferGeometry();
-    eg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(400 * 3), 3));
-    eg.setAttribute('aA', new THREE.BufferAttribute(new Float32Array(400), 1));
-    eg.setAttribute('aS', new THREE.BufferAttribute(new Float32Array(400), 1));
+    eg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(EYE_MAX * 3), 3));
+    eg.setAttribute('aA', new THREE.BufferAttribute(new Float32Array(EYE_MAX), 1));
+    eg.setAttribute('aS', new THREE.BufferAttribute(new Float32Array(EYE_MAX), 1));
     eg.setDrawRange(0, 0);
     this.eyeMat = new THREE.ShaderMaterial({
       uniforms: { uPx: { value: 1 } },
-      vertexShader: `attribute float aA; attribute float aS; uniform float uPx; varying float vA; void main(){ vA = aA; vec4 mv = modelViewMatrix * vec4(position,1.0); gl_PointSize = clamp(uPx * 260.0 * aS / -mv.z, 2.0, 40.0); gl_Position = projectionMatrix * mv; }`,
+      vertexShader: `attribute float aA; attribute float aS; uniform float uPx; varying float vA; void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0); float far = smoothstep(60.0, 230.0, -mv.z); vA = aA * (1.0 + far * 0.9); gl_PointSize = clamp(uPx * 260.0 * aS / -mv.z, (3.0 + far * 3.5) * uPx, 40.0 * uPx); gl_Position = projectionMatrix * mv; }`, // 멀리 숲 속 악귀도 붉은 눈 한 쌍은 또렷이 보이게
       fragmentShader: `varying float vA; void main(){ vec2 q = gl_PointCoord*2.0-1.0; float r = length(q); float e = (exp(-r*r*30.0)*2.0 + exp(-r*r*5.0)*0.35) * vA; if (e < 0.01) discard; gl_FragColor = vec4(vec3(1.0, 0.12, 0.05) * e, 1.0); }`,
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     });
@@ -126,6 +127,7 @@ export class DemonSystem {
     scene.add(this.pools);
     this._m4 = new THREE.Matrix4();
     this.list = [];
+    this.omens = []; // 큰 무리 앞에 숲 속에서 먼저 뜨는 붉은 눈 {x,y,z,a,s}
     this.anchorCache = {};
   }
 
@@ -145,7 +147,9 @@ export class DemonSystem {
     const P = this.points.geometry.attributes.position.array, A = this.points.geometry.attributes.aA.array;
     const E = this.points.geometry.attributes.aE.array, S = this.points.geometry.attributes.aS.array, Lt = this.points.geometry.attributes.aL.array;
     const EP = this.eyes.geometry.attributes.position.array, EA = this.eyes.geometry.attributes.aA.array, ES = this.eyes.geometry.attributes.aS.array;
-    let k = 0, ek = 0;
+    let k = 0, ek = 0, need = 0;
+    for (const d of this.list) need += this.anchorCache[d.type].length * (d.T.boss ? 1.35 : 1.5);
+    const step = Math.max(1, Math.ceil(need / (this.max * 0.98))), sk = Math.sqrt(step);
     for (const d of this.list) {
       const an = this.anchorCache[d.type];
       const cy = Math.cos(d.yaw), sy = Math.sin(d.yaw);
@@ -157,7 +161,7 @@ export class DemonSystem {
       let lit = 0;
       for (const L of this.lights) { const dx = d.x - L.x, dy = d.y + d.alt + sz * 0.5 - L.y, dz = d.z - L.z; lit += (L.r * L.r) / (dx * dx + dy * dy + dz * dz + 1); }
       lit = Math.min(1, lit * 0.9) * (d.alive ? 1 : 0.5);
-      for (let i = 0; i < an.length && k < this.max; i++) {
+      for (let i = (d.seed | 0) % step; i < an.length && k < this.max; i += step) {
         const a = an[i];
         let lx = a.p[0], ly = a.p[1], lz = a.p[2];
         if (d.type === 'bat') ly += Math.abs(lz) * flap * 0.6;
@@ -178,12 +182,12 @@ export class DemonSystem {
         const burn = d.hitFlash > 0 ? ((a.seed * 13.7 + Math.floor(t * 9) * 0.618) % 1 < (a.edge ? 0.8 : 0.4) ? 1 : 0.1) : 0;
         E[k] = d.alive ? (a.edge ? 0.55 : 0.12) + d.hitFlash * 10 * burn : 0;
         Lt[k] = lit * (a.edge ? 0.9 : 0.12);
-        S[k] = sz * (0.095 + a.seed * 0.1) * (d.type === 'bat' ? 0.7 : 1);
+        S[k] = sz * (0.095 + a.seed * 0.1) * (d.type === 'bat' ? 0.7 : 1) * sk;
         k++;
       }
       // 몸에서 풀려 나와 바람에 흩어지는 연기 꼬리 (형체 경계를 흐림)
       const nw = Math.round(an.length * (d.T.boss ? 0.35 : 0.5));
-      for (let i = 0; i < nw && k < this.max; i++) {
+      for (let i = 0; i < nw && k < this.max; i += step) {
         const a = an[(i * 7) % an.length], sd = (a.seed * 13.7 + i * 0.618) % 1;
         const life = (t * (0.16 + sd * 0.18) + sd * 11) % 1;
         let lx = a.p[0], ly = a.p[1], lz = a.p[2];
@@ -199,11 +203,11 @@ export class DemonSystem {
         A[k] = fade * Math.sin(Math.PI * life) * (0.16 + 0.12 * (1 - sd)) * (d.hitFlash > 0 ? 0.9 : 1);
         E[k] = d.alive ? 0.22 * (1 - life) : 0;
         Lt[k] = lit * 0.8;
-        S[k] = sz * (0.08 + 0.2 * life + sd * 0.05) * (d.type === 'bat' ? 0.7 : 1);
+        S[k] = sz * (0.08 + 0.2 * life + sd * 0.05) * (d.type === 'bat' ? 0.7 : 1) * sk;
         k++;
       }
       // 눈
-      if (ek < 398 && fade > 0.02) {
+      if (ek < EYE_MAX - 2 && fade > 0.02) {
         const ex = d.type === 'wolf' ? 0.86 : d.type === 'crawler' ? 0.55 : d.type === 'bat' ? 0.15 : 0.1;
         const ey = d.type === 'wolf' ? 0.82 : d.type === 'crawler' ? 0.3 : d.type === 'bat' ? 0.05 : 0.88;
         const ez = d.type === 'bat' ? 0.05 : d.type === 'wolf' ? 0.06 : 0.07;
@@ -215,6 +219,13 @@ export class DemonSystem {
           ek++;
         }
       }
+    }
+    // 큰 무리가 오기 전, 숲 속 어둠에서 먼저 깜박이는 눈들
+    for (const o of this.omens) {
+      if (ek >= EYE_MAX - 2) break;
+      const blink = Math.sin(t * 0.8 + o.seed * 9) > 0.93 ? 0.05 : 1;
+      const yaw = Math.atan2(o.z, -o.x) + Math.PI * 0.5, dx = Math.cos(yaw) * o.s * 0.35, dz = Math.sin(yaw) * o.s * 0.35;
+      for (const s of [-1, 1]) { EP[ek * 3] = o.x + dx * s; EP[ek * 3 + 1] = o.y; EP[ek * 3 + 2] = o.z + dz * s; EA[ek] = o.a * blink; ES[ek] = o.s * 0.25; ek++; }
     }
     let pk = 0;
     for (const d of this.list) {

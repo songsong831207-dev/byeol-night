@@ -38,12 +38,19 @@
   .btn.off { opacity: .35; }
   .btn svg { width: 26px; height: 26px; stroke: currentColor; fill: none; stroke-width: 1.3; }
   .btn b { position: absolute; right: -2px; top: -2px; font-size: 11px; font-weight: 500; background: rgba(255, 222, 170, .9); color: #111; border-radius: 9px; min-width: 18px; height: 18px; display: grid; place-items: center; }
-  #shards { position: fixed; left: 50%; bottom: max(26px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; gap: 8px; pointer-events: none; }
+  #shards { position: fixed; left: 50%; bottom: max(32px, calc(env(safe-area-inset-bottom) + 18px)); transform: translateX(-50%); display: flex; gap: 8px; pointer-events: none; }
   #shards i { width: 7px; height: 7px; border-radius: 50%; background: #f4f6ff; box-shadow: 0 0 10px 3px rgba(210, 225, 255, .7); }
   #shards i.r { background: #ffb4a0; box-shadow: 0 0 10px 3px rgba(255, 120, 90, .7); }
-  #hill { position: fixed; left: 50%; bottom: max(10px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(220px, 40vw); height: 2px; background: rgba(255, 255, 255, .08); border-radius: 2px; pointer-events: none; opacity: 0; transition: opacity 1s; }
+  #hill { position: fixed; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(440px, 54vw); height: 7px; background: rgba(255, 240, 215, .07); border: 1px solid rgba(255, 228, 190, .16); border-radius: 5px; pointer-events: none; opacity: 0; transition: opacity 1s; }
   #hill.show { opacity: 1; }
-  #hill i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, rgba(255, 214, 160, .2), rgba(255, 230, 190, .95), rgba(255, 214, 160, .2)); box-shadow: 0 0 8px rgba(255, 220, 170, .7); border-radius: 2px; margin: 0 auto; transition: width .5s; }
+  #hill i, #hill b { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; border-radius: 4px; }
+  #hill b { background: rgba(255, 245, 230, .5); transition: width .9s .35s; }
+  #hill i { background: linear-gradient(90deg, rgba(255, 200, 130, .75), rgba(255, 238, 205, 1) 55%, rgba(255, 215, 160, .9)); box-shadow: 0 0 10px 1px rgba(255, 214, 150, .75), 0 0 26px 3px rgba(255, 200, 130, .3); transition: width .25s; }
+  #hill span { position: absolute; right: -34px; top: 50%; transform: translateY(-50%); font: 500 11px system-ui, sans-serif; color: rgba(255, 228, 190, .85); text-shadow: 0 0 6px rgba(255, 200, 130, .6); min-width: 26px; }
+  #hill.low { border-color: rgba(255, 120, 90, .5); }
+  #hill.low i { animation: hpblink .7s infinite; }
+  @keyframes hpblink { 0%, 100% { opacity: 1; filter: none } 50% { opacity: .35; filter: saturate(2) hue-rotate(-18deg) } }
+  #dark { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity .6s; background: radial-gradient(ellipse at 50% 45%, transparent 38%, rgba(0, 0, 0, .55) 70%, rgba(0, 0, 0, .92)); }
   #hurt { position: fixed; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at 50% 50%, transparent 45%, rgba(70, 0, 0, .7)); }
   #compass { position: fixed; left: max(18px, env(safe-area-inset-left)); bottom: max(18px, env(safe-area-inset-bottom)); }
   #compass svg { transition: transform .1s; }
@@ -93,6 +100,7 @@
 </head>
 <body>
 <canvas id="c"></canvas>
+<div id="dark"></div>
 <canvas id="ov"></canvas>
 <div class="edge" id="dl"></div><div class="edge" id="dr"></div>
 <div class="edge" id="el"></div><div class="edge" id="er"></div>
@@ -102,7 +110,7 @@
 <div id="banner"></div>
 <div id="clock">21:00</div>
 <div id="shards"></div>
-<div id="hill" title="언덕의 빛"><i></i></div>
+<div id="hill" title="언덕의 빛"><b></b><i></i><span>100</span></div>
 <div id="hurt"></div>
 <button class="btn" id="compass" title="북쪽 보기"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 4.5 14 12h-4z" fill="rgba(255,222,170,.8)" stroke="none"/><path d="M12 19.5 10 12h4z"/></svg></button>
 <div id="hud">
