@@ -712,8 +712,8 @@ function lightBodyMaterial(high = true) {
         }
         // 쌓인 빛을 부드럽게 눌러 줌 (두꺼운 곳은 밝게 차오르고 얇은 가장자리는 옅게)
         float k = 1.1 * uSat / (uK / 0.035);
-        vec3 col = E > 0.0 ? acc / E * (1.0 - exp(-E * k)) * 0.72 : vec3(0.0);
-        col += mix(uWarm, vec3(1.0), 0.5) * (1.0 - exp(-core * k * 0.5)) * 0.14;   // 가운데 뭉친 밝은 심
+        vec3 col = E > 0.0 ? acc / E * (1.0 - exp(-E * k * 0.5)) * 0.8 : vec3(0.0); // 덜 눌러서 두꺼운 곳에서도 빛결의 밝고 어두움이 남음
+        col += mix(uWarm, vec3(1.0), 0.5) * (1.0 - exp(-core * k * 0.5)) * 0.1;   // 가운데 뭉친 밝은 심
         // 몸 둘레로 번지는 옅은 빛무리 (테두리 대신 퍼지는 빛)
         float hk = 1.0 / (uK * 2.2);
         col += mix(uWarm, uCool, 0.4) * exp(-max(minD, 0.0) * hk) * 0.022;
@@ -899,7 +899,7 @@ export class BeastBody {
         for (let i = 0; i < n; i++) { const sg = segs[i], L = sg[0].distanceTo(sg[1]) + 0.02 * this.h; acc += L * (sg[2] + sg[3]) * 0.5; wsum += L; }
         this._rr = acc / wsum / this.h;
         this._gainK = clamp(Math.pow(0.075 / Math.max(this._rr, 0.015), 0.75), 1, 2.3);
-        U.uGain.value *= Math.sqrt(this._gainK); U.uSat.value *= this._gainK;
+        U.uGain.value *= Math.sqrt(this._gainK); U.uSat.value *= this._gainK * (1 + clamp((this._gainK - 1) / 0.5, 0, 1)); // 가는 몸은 덜 눌린 만큼 다시 채움
       }
     }
     const SP = this.starPts.geometry.attributes.position.array;
