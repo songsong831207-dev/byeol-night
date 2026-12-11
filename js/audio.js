@@ -124,4 +124,16 @@ export class Audio {
     [261.63, 329.63, 392, 523.25, 659.25].forEach((f, i) => this._bell(f, t0 + i * 0.35, 0.15, 5));
   }
   dark() { if (this.ok) this._bell(98, this.ctx.currentTime, 0.3, 5); }
+  // 별 하나를 이을 때: 이을수록 한 음씩 올라가는 맑은 소리
+  link(n) { if (!this.ok) return; const P = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.7, 1318.5]; this._bell(P[n % P.length] * (n >= P.length ? 2 : 1), this.ctx.currentTime, 0.09, 1.4); }
+  // 언덕의 빛이 약할 때 낮게 두 번 뛰는 심장 소리
+  heart(k = 1) {
+    if (!this.ok) return;
+    const C = this.ctx, t0 = C.currentTime;
+    for (const [dt, v] of [[0, 1], [0.24, 0.7]]) {
+      const o = C.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(70, t0 + dt); o.frequency.exponentialRampToValueAtTime(38, t0 + dt + 0.16);
+      const g = C.createGain(); g.gain.setValueAtTime(0.0001, t0 + dt); g.gain.exponentialRampToValueAtTime(0.32 * v * k, t0 + dt + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dt + 0.22);
+      o.connect(g).connect(this.master); o.start(t0 + dt); o.stop(t0 + dt + 0.3);
+    }
+  }
 }

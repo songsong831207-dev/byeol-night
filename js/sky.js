@@ -294,29 +294,33 @@ export class Sky {
     g.setAttribute('aSeg', new THREE.Float32BufferAttribute(seg, 1));
     g.setAttribute('aEnd', new THREE.Float32BufferAttribute(end, 1));
     g.setAttribute('aSide', new THREE.Float32BufferAttribute(side, 1));
+    // 선마다 이어진 정도(0~1)와 어느 쪽 별에서 이어졌는지: 플레이어가 별을 하나씩 이을 때 그 선만 자라남
+    g.setAttribute('aOn', new THREE.Float32BufferAttribute(new Float32Array(con.lines.length * 4), 1));
+    g.setAttribute('aRev', new THREE.Float32BufferAttribute(new Float32Array(con.lines.length * 4), 1));
     g.setIndex(idx);
     const m = new THREE.ShaderMaterial({
       uniforms: { uReveal: { value: 1 }, uN: { value: con.lines.length }, uAlpha: { value: 0 }, uColor: { value: new THREE.Color(1, 0.85, 0.55) }, uTime: { value: 0 }, uRes: this.lineU.uRes, uPx: this.lineU.uPx },
       vertexShader: /* glsl */`
-        attribute vec3 aOther; attribute float aSeg; attribute float aEnd; attribute float aSide;
+        attribute vec3 aOther; attribute float aSeg; attribute float aEnd; attribute float aSide; attribute float aOn; attribute float aRev;
         uniform float uReveal, uN, uPx; uniform vec2 uRes;
         varying float vF; varying float vT; varying float vS; varying float vLen;
         void main(){
-          float f = clamp(uReveal * uN - aSeg, 0.0, 1.0); vF = f;
-          vec3 A = aEnd > 0.5 ? aOther : position;           // 선의 시작
-          vec3 B = aEnd > 0.5 ? position : aOther;           // 선의 끝
+          float f = clamp(uReveal * uN - aSeg, 0.0, 1.0) * aOn; vF = f;
+          float isEnd = aRev > 0.5 ? 1.0 - aEnd : aEnd;      // 거꾸로 이었으면 반대쪽 별에서 자라남
+          vec3 A = isEnd > 0.5 ? aOther : position;          // 선의 시작
+          vec3 B = isEnd > 0.5 ? position : aOther;          // 선의 끝
           vec3 Bf = mix(A, B, f);
-          vec3 me = aEnd > 0.5 ? Bf : A, ot = aEnd > 0.5 ? A : Bf;
+          vec3 me = isEnd > 0.5 ? Bf : A, ot = isEnd > 0.5 ? A : Bf;
           vec4 c0 = projectionMatrix * modelViewMatrix * vec4(me, 1.0);
           vec4 c1 = projectionMatrix * modelViewMatrix * vec4(ot, 1.0);
           if (c0.w <= 0.0 || c1.w <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
           vec2 s0 = c0.xy / c0.w * uRes * 0.5, s1 = c1.xy / c1.w * uRes * 0.5;
-          vec2 dir = (aEnd > 0.5 ? s0 - s1 : s1 - s0); float L = length(dir);   // 항상 시작→끝 방향 (띠가 꼬이지 않게)
+          vec2 dir = (isEnd > 0.5 ? s0 - s1 : s1 - s0); float L = length(dir);   // 항상 시작→끝 방향 (띠가 꼬이지 않게)
           dir = L > 0.001 ? dir / L : vec2(1.0, 0.0);
           vec2 nrm = vec2(-dir.y, dir.x);
           float w = 5.5 * uPx;                                  // 띠 반폭 (픽셀): 가는 빛줄기 + 둘레 번짐
           vec2 sp = s0 + nrm * aSide * w;
-          vLen = L; vT = aEnd; vS = aSide;
+          vLen = L; vT = isEnd; vS = aSide;
           gl_Position = vec4(sp / (uRes * 0.5) * c0.w, c0.z, c0.w);
         }`,
       fragmentShader: /* glsl */`
@@ -346,6 +350,13 @@ export class Sky {
     this.celestial.add(lines);
     return lines;
   }
+  // 선 하나의 이어진 정도 (on 0~1, rev: 두 번째 별에서 이어 왔으면 true)
+  setSeg(lines, i, on, rev) {
+    const g = lines.geometry, A = g.attributes.aOn, R = g.attributes.aRev;
+    for (let k = 0; k < 4; k++) { A.array[i * 4 + k] = on; R.array[i * 4 + k] = rev ? 1 : 0; }
+    A.needsUpdate = true; R.needsUpdate = true;
+  }
+  setAllSegs(lines, on) { const A = lines.geometry.attributes.aOn; A.array.fill(on); A.needsUpdate = true; }
   setLineRes(w, h, px) { if (this.lineU) { this.lineU.uRes.value.set(w * px, h * px); this.lineU.uPx.value = px; } }
 
   _buildMoon() {

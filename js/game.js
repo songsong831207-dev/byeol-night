@@ -79,8 +79,11 @@ for (const id of Object.keys(STARS)) {
   const c = CONSTELLATIONS.find((k) => k.stars.includes(id));
   S[id] = { id, con: c.id, risen: false, grade: 6, vis: 0, target: 0, rise: -1, sleeping: false, eaten: false, color: bvColor(STARS[id].bv) };
 }
+const STAR_CONS = {}; // 별 → 그 별이 들어 있는 별자리들
+for (const c of CONSTELLATIONS) for (const id of c.stars) (STAR_CONS[id] ||= []).push(c);
 for (const c of CONSTELLATIONS) {
   c.lineObj = sky.makeConstellationLines(c);
+  c.linked = new Set(); c.linkOn = new Float32Array(c.lines.length); c.linkRev = new Uint8Array(c.lines.length);
   c.guide = 0; c.active = null;
 }
 const POLARIS_W = () => sky.eqToWorld(STARS.Polaris.ra, STARS.Polaris.dec);
@@ -199,7 +202,7 @@ function summon(c, viaStroke = true) {
   c.active = b;
   G.beasts.push(b);
   // 연출: 선이 금빛으로 감기고 → 별빛이 실처럼 모여 → 땅으로 흘러내림
-  c.reveal = 0; c.lineObj.material.uniforms.uReveal.value = 0;
+  c.reveal = viaStroke ? 1 : 0; c.lineObj.material.uniforms.uReveal.value = c.reveal; // 직접 이은 별자리는 선이 이미 다 있음
   const cp = camera.position.clone().addScaledVector(cen, 2600); // 하늘에서 별자리의 한가운데
   const land = new THREE.Vector3(lx, terrainH(lx, lz) + 2, lz);
   // 별마다 한 줄기 빛이 별자리 한가운데로 모이고 → 그 자리에서 빛기둥이 땅으로 내리꽂힘
@@ -331,9 +334,8 @@ canvas.addEventListener('pointerdown', (e) => {
   const ms = meteorScreen();
   if (ms && ms.on && Math.hypot(ms.x - e.clientX, ms.y - e.clientY) < 60 && !G.meteor.caught) { catchMeteor(); return; }
   updateScreen();
-  let near = Infinity;
-  if (G.state === 'play' || G.state === 'opening') for (const c of CONSTELLATIONS) near = Math.min(near, conDist(c, e.clientX, e.clientY));
-  if (near < 46 && (G.state === 'play' || (G.state === 'opening' && G.ot > 17))) { drag = { mode: 'stroke' }; stroke = [{ x: e.clientX, y: e.clientY }]; }
+  const canLink = G.state === 'play' || (G.state === 'opening' && G.ot > 17);
+  if (canLink && startLink(e.clientX, e.clientY, e.pointerType === 'touch' ? 40 : 30)) { drag = { mode: 'stroke', r: e.pointerType === 'touch' ? 40 : 30 }; stroke = []; }
   else drag = { mode: 'look', x: e.clientX, y: e.clientY, yaw: view.yaw, pitch: view.pitch };
 });
 canvas.addEventListener('pointermove', (e) => {
@@ -343,55 +345,85 @@ canvas.addEventListener('pointermove', (e) => {
     const k = (view.fov / 62) * 0.0042;
     view.yaw = drag.yaw + (e.clientX - drag.x) * k; view.pitch = drag.pitch + (e.clientY - drag.y) * k; view.tYaw = null;
   } else if (drag && drag.mode === 'stroke') {
-    stroke.push({ x: e.clientX, y: e.clientY });
+    G.linkPtr = { x: e.clientX, y: e.clientY };
+    moveLink(e.clientX, e.clientY, drag.r);
   } else if (!drag && e.pointerType === 'mouse') {
     G.mouse = { x: e.clientX, y: e.clientY };
   }
 });
 function endPtr(e) {
   ptrs.delete(e.pointerId);
-  if (drag && drag.mode === 'stroke') finishStroke();
+  if (drag && (drag.mode === 'stroke' || drag.mode === 'done')) G.linkPtr = null;
   if (ptrs.size === 0) drag = null;
 }
 canvas.addEventListener('pointerup', endPtr);
 canvas.addEventListener('pointercancel', endPtr);
 canvas.addEventListener('wheel', (e) => { e.preventDefault(); view.fov = clamp(view.fov * (1 + e.deltaY * 0.0011), 28, 80); }, { passive: false });
 
-function matchStroke(pts) {
-  if (pts.length < 2) return null;
-  let len = 0; for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
-  if (len < 25) return null;
-  // 고르게 다시 뽑기
-  const samp = []; const step = Math.max(6, len / 60); let acc = 0;
-  samp.push(pts[0]);
-  for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y); acc += d; if (acc >= step) { samp.push(pts[i]); acc = 0; } }
-  updateScreen();
-  let best = null, bs = 0;
-  for (const c of CONSTELLATIONS) {
-    const on = c.stars.filter((id) => scr[id].on);
-    if (on.length < 1) continue;
-    const xs = on.map((id) => scr[id].x), ys = on.map((id) => scr[id].y);
-    const span = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
-    const D = clamp(span * 0.16, 38, 90);
-    let inn = 0; for (const p of samp) if (conDist(c, p.x, p.y) < D) inn++;
-    const frac = inn / samp.length;
-    let cov = 0; for (const id of on) if (samp.some((p) => Math.hypot(p.x - scr[id].x, p.y - scr[id].y) < D * 1.3)) cov++;
-    const covF = cov / on.length;
-    const score = frac * 0.65 + covF * 0.35;
-    if (frac > 0.5 && score > bs) { bs = score; best = c; }
-  }
+// ---------- 별 잇기: 별에서 시작해 이웃한 별로 손가락을 옮기면 그 선이 하나씩 생김. 다 이으면 소환
+const LINK = { c: null, cands: null, cur: null, last: 0 };
+function nearStar(x, y, R, cons, skip) {
+  let best = null, bd = R;
+  for (const c of cons) for (const id of c.stars) { if (id === skip) continue; const A = scr[id]; if (!A || !A.on) continue; const d = Math.hypot(x - A.x, y - A.y); if (d < bd) { bd = d; best = id; } }
   return best;
 }
-function finishStroke() {
-  const c = matchStroke(stroke);
-  stroke.fade = 1;
-  G.lastStroke = { pts: stroke, t: 0, ok: false };
-  if (c) {
-    const info = conInfo(c);
-    if (info.ok) { summon(c); G.lastStroke.ok = true; }
-    else { banner(info.busy ? `${c.ko}의 신수가 아직 싸우는 중` : `${c.ko} · 별이 절반 넘게 떠야 해요`, false, 1.6); }
+function clearLink(c) { if (!c || c.active) return; c.linked.clear(); }
+function startLink(x, y, R) {
+  const cons = LINK.c ? [LINK.c] : CONSTELLATIONS;
+  let id = nearStar(x, y, R, LINK.c ? [LINK.c] : CONSTELLATIONS.filter((c) => !c.active));
+  if (!id && LINK.c) id = nearStar(x, y, R, CONSTELLATIONS.filter((c) => !c.active));
+  if (!id) return false;
+  if (LINK.c && LINK.c.stars.includes(id)) { LINK.cur = id; LINK.last = T; return true; } // 이어 가던 별자리의 아무 별에서나 다시 시작
+  if (LINK.c) clearLink(LINK.c);
+  LINK.c = null; LINK.cands = (STAR_CONS[id] || []).filter((c) => !c.active); LINK.cur = id; LINK.last = T;
+  void cons;
+  return LINK.cands.length > 0;
+}
+function moveLink(x, y, R) {
+  if (!LINK.cur) return;
+  const cons = LINK.c ? [LINK.c] : LINK.cands;
+  const id = nearStar(x, y, R * 0.8, cons, LINK.cur);
+  if (!id) return;
+  for (const c of cons) {
+    const i = c.lines.findIndex(([a, b]) => (a === LINK.cur && b === id) || (b === LINK.cur && a === id));
+    if (i < 0) continue;
+    if (!LINK.c) { LINK.c = c; LINK.cands = [c]; }
+    if (!c.linked.has(i)) {
+      c.linked.add(i); c.linkRev[i] = c.lines[i][0] === LINK.cur ? 0 : 1;
+      audio.link(c.linked.size - 1);
+      const p = scr[id]; G.linkPops = (G.linkPops || []).concat({ x: p.x, y: p.y, t: 0 });
+    }
+    LINK.cur = id; LINK.last = T;
+    if (c.linked.size === c.lines.length) finishLink(c);
+    return;
   }
-  stroke = [];
+  // 이웃이 아닌 별: 이미 이어 둔 별이면 거기로 건너뛰어 다른 가지를 이을 수 있음
+  if (LINK.c && LINK.c.lines.some(([a, b], i) => LINK.c.linked.has(i) && (a === id || b === id))) { LINK.cur = id; LINK.last = T; }
+}
+function finishLink(c) {
+  const info = conInfo(c);
+  if (info.ok) {
+    summon(c);
+    LINK.c = null; LINK.cands = null; LINK.cur = null;
+    if (drag && drag.mode === 'stroke') drag.mode = 'done';
+  } else banner(info.busy ? `${c.ko}의 신수가 아직 싸우는 중` : `${c.ko} · 별이 절반 넘게 떠야 해요 (${info.up}/${info.need})`, false, 1.8);
+}
+function linkUpdate(dt) {
+  // 한동안 손을 떼고 있으면 잇던 선이 스르르 사라짐
+  if (LINK.c && !(drag && drag.mode === 'stroke') && T - LINK.last > 9) { clearLink(LINK.c); LINK.c = null; LINK.cands = null; LINK.cur = null; }
+  if (LINK.cands && !LINK.c && !(drag && drag.mode === 'stroke') && T - LINK.last > 2) { LINK.cands = null; LINK.cur = null; }
+  // 완성했지만 별이 모자라 기다리던 별자리는 별이 떠오르면 바로 소환
+  if (LINK.c && LINK.c.linked.size === LINK.c.lines.length && conInfo(LINK.c).ok && G.state === 'play') finishLink(LINK.c);
+  for (const c of CONSTELLATIONS) {
+    if (c.active) { if (!c.segsAll) { c.segsAll = true; sky.setAllSegs(c.lineObj, 1); c.linkOn.fill(1); } continue; }
+    if (c.segsAll) { c.segsAll = false; c.linked.clear(); c.linkOn.fill(0); sky.setAllSegs(c.lineObj, 0); continue; }
+    for (let i = 0; i < c.lines.length; i++) {
+      const want = c.linked.has(i) ? 1 : 0, v = c.linkOn[i];
+      if (v === want) continue;
+      const nv = want > v ? Math.min(1, v + dt * 5) : Math.max(0, v - dt * 1.5);
+      c.linkOn[i] = nv; sky.setSeg(c.lineObj, i, nv, c.linkRev[i]);
+    }
+  }
 }
 function catchMeteor() {
   const m = G.meteor; m.caught = true;
@@ -467,7 +499,7 @@ function openingUpdate(dt) {
   }
   if (t > 18 && !G.hintShown) {
     G.hintShown = true;
-    $('hint').textContent = '북극성에서 시작해 작은곰자리를 휙 그어 보세요';
+    $('hint').textContent = '북극성을 누른 채 점선을 따라 작은곰자리 별을 하나씩 이어 보세요';
     $('hint').classList.add('show');
     $('skip').classList.remove('show');
     conById.UMi.guide = 1;
@@ -942,8 +974,9 @@ function step(rawDt, doRender) {
   if (G.mouse && !drag && (G.state === 'play' || G.state === 'opening')) {
     let bd = 50; for (const c of CONSTELLATIONS) { const d = conDist(c, G.mouse.x, G.mouse.y); if (d < bd) { bd = d; hov = c; } }
   }
-  if (drag && drag.mode === 'stroke' && stroke.length > 3) hov = matchStroke(stroke) || hov;
+  if (LINK.c) hov = LINK.c; else if (LINK.cands && LINK.cands.length) hov = LINK.cands[0];
   hoverCon = hov;
+  linkUpdate(dt);
   for (const c of CONSTELLATIONS) {
     const u = c.lineObj.material.uniforms;
     u.uTime.value = T;
@@ -955,10 +988,11 @@ function step(rawDt, doRender) {
       u.uColor.value.setRGB(1, 0.84, 0.55);
     } else {
       u.uReveal.value = 1;
-      const info = conInfo(c);
-      if (c === hoverCon || (c.guide && !G.firstSummon)) {
-        a = info.ok ? (c.guide && !G.firstSummon ? 0.35 + 0.2 * Math.sin(T * 3) : 0.3) : 0.12;
-        u.uColor.value.setRGB(info.ok ? 0.85 : 0.6, info.ok ? 0.88 : 0.6, info.ok ? 1 : 0.62);
+      // 이어 둔 선만 보임 (안 이은 선은 화면 위 점선 안내로만)
+      if (c.linked.size || c.linkOn.some((v) => v > 0)) {
+        const full = c.linked.size === c.lines.length;
+        a = full ? 1.0 : 0.85;
+        u.uColor.value.setRGB(full ? 1 : 0.86, full ? 0.86 : 0.9, full ? 0.6 : 1);
       }
     }
     u.uAlpha.value += (a - u.uAlpha.value) * Math.min(1, dt * 8);
@@ -967,9 +1001,9 @@ function step(rawDt, doRender) {
   const lab = $('label');
   if (hoverCon && !hoverCon.active) {
     const info = conInfo(hoverCon);
-    const p = drag && drag.mode === 'stroke' && stroke.length ? stroke[stroke.length - 1] : G.mouse;
+    const p = G.linkPtr || G.mouse || (LINK.cur && scr[LINK.cur]);
     if (p) {
-      lab.textContent = `${hoverCon.ko} · 빛 ${info.sum}` + (info.up < info.need ? `  (${info.up}/${info.need})` : '');
+      lab.textContent = `${hoverCon.ko} · 빛 ${info.sum}` + (hoverCon.linked.size ? `  · 이음 ${hoverCon.linked.size}/${hoverCon.lines.length}` : '') + (info.up < info.need ? `  (별 ${info.up}/${info.need})` : '');
       lab.style.transform = `translate(${p.x + 18}px, ${p.y - 30}px)`;
       lab.classList.toggle('dim', !info.ok);
       lab.classList.add('show');
@@ -1051,22 +1085,41 @@ function edgeDanger() {
 function drawOverlay(dt) {
   const x = octx; x.setTransform(PR, 0, 0, PR, 0, 0);
   x.clearRect(0, 0, innerWidth, innerHeight);
-  // 긋는 선 (빛나는 손길)
-  const draw = (pts, alpha, ok) => {
-    if (pts.length < 2) return;
-    x.lineCap = 'round'; x.lineJoin = 'round';
-    for (const [w, a] of [[9, 0.08], [4, 0.18], [1.6, 0.8]]) {
-      x.strokeStyle = ok ? `rgba(255,220,160,${a * alpha})` : `rgba(210,225,255,${a * alpha})`; x.lineWidth = w;
-      x.beginPath(); x.moveTo(pts[0].x, pts[0].y); for (const p of pts) x.lineTo(p.x, p.y); x.stroke();
+  // 별 잇기 안내: 이을 별자리의 남은 선은 가는 점선, 별 자리는 작은 고리, 다음에 이을 수 있는 별은 숨 쉬는 고리
+  const guide = (c, k) => {
+    x.lineCap = 'round';
+    x.setLineDash([2, 6]); x.lineWidth = 1; x.strokeStyle = `rgba(215,225,255,${0.26 * k})`;
+    c.lines.forEach(([a, b], i) => {
+      if (c.linked.has(i)) return;
+      const A = scr[a], B = scr[b]; if (!A.on || !B.on) return;
+      const dx = B.x - A.x, dy = B.y - A.y, L = Math.hypot(dx, dy); if (L < 20) return;
+      const ux = dx / L, uy = dy / L;
+      x.beginPath(); x.moveTo(A.x + ux * 8, A.y + uy * 8); x.lineTo(B.x - ux * 8, B.y - uy * 8); x.stroke();
+    });
+    x.setLineDash([]);
+    const next = new Set();
+    if (LINK.cur && (LINK.c === c || (LINK.cands && LINK.cands.includes(c)))) c.lines.forEach(([a, b], i) => { if (c.linked.has(i)) return; if (a === LINK.cur) next.add(b); if (b === LINK.cur) next.add(a); });
+    for (const id of c.stars) {
+      const A = scr[id]; if (!A.on) continue;
+      const cur = id === LINK.cur && (LINK.c === c || (LINK.cands && LINK.cands.includes(c)));
+      const nx = next.has(id), pulse = 0.5 + 0.5 * Math.sin(T * 5);
+      const r = cur ? 7 : nx ? 6 + pulse * 2.5 : 4;
+      x.strokeStyle = cur ? `rgba(255,236,200,${0.85 * k})` : nx ? `rgba(225,235,255,${(0.4 + 0.4 * pulse) * k})` : `rgba(205,215,240,${(available(id) ? 0.32 : 0.16) * k})`;
+      x.lineWidth = cur ? 1.4 : 1;
+      x.beginPath(); x.arc(A.x, A.y, r, 0, Math.PI * 2); x.stroke();
     }
   };
-  if (stroke.length) draw(stroke, 1, false);
-  if (G.lastStroke) { G.lastStroke.t += dt; const a = 1 - G.lastStroke.t / 0.6; if (a > 0) draw(G.lastStroke.pts, a, G.lastStroke.ok); else G.lastStroke = null; }
-  // 첫 소환 안내 점선
-  if (conById.UMi.guide && !G.firstSummon && G.hintShown) {
-    x.setLineDash([3, 7]); x.strokeStyle = `rgba(220,230,255,${0.35 + 0.2 * Math.sin(T * 3)})`; x.lineWidth = 1.4;
-    for (const [a, b] of conById.UMi.lines) { const A = scr[a], B = scr[b]; if (!A.on || !B.on) continue; x.beginPath(); x.moveTo(A.x, A.y); x.lineTo(B.x, B.y); x.stroke(); }
-    x.setLineDash([]);
+  if (G.state === 'play' || G.state === 'opening') {
+    const shown = new Set();
+    if (LINK.c) shown.add(LINK.c); else if (LINK.cands) LINK.cands.forEach((c) => shown.add(c));
+    if (hoverCon && !hoverCon.active) shown.add(hoverCon);
+    if (conById.UMi.guide && !G.firstSummon && G.hintShown) shown.add(conById.UMi);
+    for (const c of shown) if (!c.active) guide(c, c === LINK.c || c === conById.UMi ? 1 : 0.8);
+  }
+  // 별을 하나 이을 때마다 그 별에서 작은 빛이 퍼짐
+  if (G.linkPops) {
+    for (const p of G.linkPops) { p.t += dt; const a = 1 - p.t / 0.45; if (a <= 0) continue; x.strokeStyle = `rgba(255,236,200,${a * 0.8})`; x.lineWidth = 1.2; x.beginPath(); x.arc(p.x, p.y, 6 + p.t * 40, 0, Math.PI * 2); x.stroke(); }
+    G.linkPops = G.linkPops.filter((p) => p.t < 0.45);
   }
   // 겨울의 대삼각형 결계
   if (G.combos.triangle) {
@@ -1127,7 +1180,7 @@ if (DEV.has('dev')) {
     }
     if (DEV.has('step')) G.fixedDt = +DEV.get('step');
     if (DEV.has('relic')) offerRelic(() => {});
-    window.__dbg = { demons, G, camera, sky, S, STARS, conById, fx, attackFx, damageDemon, step, summon, view, GRADE_VIS, bloom };
+    window.__dbg = { demons, G, camera, sky, S, STARS, conById, fx, attackFx, damageDemon, step, summon, view, GRADE_VIS, bloom, LINK, startLink, moveLink, updateScreen, scr, drag: (d) => { drag = d; } };
     if (DEV.has('hidehud')) document.querySelectorAll('#hint,#label,#banner,#clock,#hud,#compass,#hill,#skip,#shards,#titleText,#title,.edge').forEach((e) => (e.style.display = 'none'));
   }, 200);
 }
