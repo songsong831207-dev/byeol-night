@@ -111,7 +111,7 @@ export class FX {
       const a = Math.random() * 6.28, b = Math.random() * 2 - 1, r = Math.sqrt(1 - b * b), v = speed * (0.25 + Math.random());
       let vx = Math.cos(a) * r * v, vy = b * v * 0.3 + 0.6, vz = Math.sin(a) * r * v;
       if (dir) { vx += dir[0] * speed * 0.9; vz += dir[1] * speed * 0.9; }
-      this.dark({ x: x + (Math.random() - 0.5) * s, y, z: z + (Math.random() - 0.5) * s, vx, vy, vz, s: s * (0.5 + Math.random()), life: life * (0.6 + Math.random() * 0.8), e: Math.random() < 0.3 ? 0.8 + Math.random() * 0.8 : 0, delay }); // 몇 조각만 가장자리가 타들어 감 (전부 그러면 주황 고리 덩어리가 됨)
+      this.dark({ x: x + (Math.random() - 0.5) * s, y, z: z + (Math.random() - 0.5) * s, vx, vy, vz, s: s * (0.5 + Math.random()), life: life * (0.6 + Math.random() * 0.8), e: Math.random() < 0.45 ? 0.8 + Math.random() * 0.8 : 0, delay }); // 몇 조각만 가장자리가 타들어 감 (전부 그러면 주황 고리 덩어리가 됨)
     }
   }
   // 번쩍임 조명
