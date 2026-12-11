@@ -562,13 +562,14 @@ function attackFx(b, t) {
     glow(Pc, 1.2, 0.05); flashAt(Pc, 520 + H * 28, 34 + H, 0.32);
   } else if (style === 'horn') {
     // 들이받기: 부딪친 자리에서 빛의 고리가 땅을 훑고 퍼짐
-    const g = new THREE.Vector3(t.x, terrainH(t.x, t.z) + 1.1, t.z);
-    for (let i = 0; i < 46; i++) { const a = (i / 46) * 6.283; fx.spawn({ x: g.x + Math.cos(a) * 0.8, y: g.y, z: g.z + Math.sin(a) * 0.8, vx: Math.cos(a) * (14 + H * 0.8), vy: 0.4, vz: Math.sin(a) * (14 + H * 0.8), s: 0.7 + H * 0.03, min: 3.5, life: 0.5, c: hot, drag: 0.88 }); }
+    const g = new THREE.Vector3(t.x, terrainH(t.x, t.z) + 1.7, t.z);
+    for (let i = 0; i < 64; i++) { const a = (i / 64) * 6.283; fx.spawn({ x: g.x + Math.cos(a) * 0.8, y: g.y, z: g.z + Math.sin(a) * 0.8, vx: Math.cos(a) * (14 + H * 0.8), vy: 0.4, vz: Math.sin(a) * (14 + H * 0.8), s: 1.0 + H * 0.045, min: 3.5, life: 0.5, c: hot, drag: 0.88 }); }
     for (let i = 0; i < 26; i++) fx.spawn({ x: P.x, y: P.y, z: P.z, vx: f.x * 9 + rand(-4, 4), vy: 2 + Math.random() * 7, vz: f.z * 9 + rand(-4, 4), s: 0.45, min: 2.6, life: 0.7, c: hot, g: -9, drag: 0.94 });
     // 뿔로 들어 올리듯 아래에서 위로 치켜 긋는 빛의 호
-    const side = Math.sign(f.x * camR.x + f.z * camR.z) || 1, R2 = clamp(H * 0.45, ts * 1.2, H * 0.6);
+    const side = Math.sign(f.x * camR.x + f.z * camR.z) || 1, R2 = clamp(H * 0.62, ts * 1.5, H * 0.8);
     const cc = P.clone().addScaledVector(camR, -side * R2 * 0.55).add(new THREE.Vector3(0, -R2 * 0.15, 0));
-    fx.slash({ c: cc, u: camR.clone().multiplyScalar(side), v: camU, R: R2, a0: -1.4, a1: 1.0, s: 0.9 + H * 0.06, min: 4.5, life: 0.38, sweep: 0.12, col: hot, n: 60 });
+    fx.slash({ c: cc, u: camR.clone().multiplyScalar(side), v: camU, R: R2, a0: -1.5, a1: 1.1, s: 1.1 + H * 0.07, min: 5, life: 0.42, sweep: 0.12, col: hot, n: 70 });
+    fx.slash({ c: cc, u: camR.clone().multiplyScalar(side), v: camU, R: R2 * 0.86, a0: -1.3, a1: 0.9, s: 0.8 + H * 0.04, min: 3.6, life: 0.32, sweep: 0.12, col: col.map((q) => q * 0.5), n: 70, delay: 0.02 });
     glow(P, 1.3, 0); flashAt(P, 650 + H * 30, 38 + H, 0.35);
   } else if (style === 'blade') {
     // 무기를 크게 휘두름: 어깨 위에서 적 쪽으로 내리긋는 반달 모양 빛의 궤적 (화면을 향한 면이라 어느 쪽에서 봐도 보임)
