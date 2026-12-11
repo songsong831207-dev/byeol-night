@@ -166,7 +166,7 @@ export class DemonSystem {
         P[k * 3 + 1] = d.y + d.alt + wy;
         P[k * 3 + 2] = d.z - wx * sy + wz * cy;
         A[k] = fade * (1 - life * life) * (a.edge ? 0.6 : 0.95) * (d.hitFlash > 0 ? 0.6 : 1);
-        E[k] = (a.edge ? 0.8 : 0.15) + d.hitFlash * 6;
+        E[k] = d.alive ? (a.edge ? 0.55 : 0.12) + d.hitFlash * 6 : 0;
         S[k] = sz * (0.075 + a.seed * 0.085) * (d.type === 'bat' ? 0.7 : 1);
         k++;
       }
@@ -186,7 +186,7 @@ export class DemonSystem {
         P[k * 3 + 1] = d.y + d.alt + wy;
         P[k * 3 + 2] = d.z - wx * sy + wz * cy + drift * 0.35;
         A[k] = fade * Math.sin(Math.PI * life) * (0.16 + 0.12 * (1 - sd)) * (d.hitFlash > 0 ? 0.6 : 1);
-        E[k] = 0.35 * (1 - life);
+        E[k] = d.alive ? 0.22 * (1 - life) : 0;
         S[k] = sz * (0.08 + 0.2 * life + sd * 0.05) * (d.type === 'bat' ? 0.7 : 1);
         k++;
       }

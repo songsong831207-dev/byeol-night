@@ -542,14 +542,14 @@ function attackFx(b, t) {
   const glow = (p, k, delay) => { fx.spawn({ x: p.x, y: p.y, z: p.z, s: ts * 1.6 * k, min: 8, life: 0.3, c: hot.map((q) => q * 0.55), drag: 1, delay }); fx.spawn({ x: p.x, y: p.y, z: p.z, s: ts * 0.5 * k, min: 4, life: 0.18, c: [1.3, 1.25, 1.2], drag: 1, delay }); };
   if (style === 'claw' || style === 'bite') {
     // 발톱 세 줄기가 비스듬히 그어짐 (물기는 위아래로 맞물리는 두 줄)
-    const R = Math.max(ts * 1.5, H * 0.38), m = style === 'bite' ? 0 : -0.75 + (Math.random() - 0.5) * 0.5;
+    const R = Math.max(ts * 1.6, H * 0.5), m = style === 'bite' ? 0 : -0.75 + (Math.random() - 0.5) * 0.5;
     const rows = style === 'bite' ? [-1, 1] : [-1, 0, 1];
     for (const i of rows) {
       const mm = style === 'bite' ? (i < 0 ? Math.PI * 0.5 : -Math.PI * 0.5) : m;
       const u = camR, v = camU, rad = new THREE.Vector3().addScaledVector(u, Math.cos(mm)).addScaledVector(v, Math.sin(mm));
       const gap = style === 'bite' ? R * 0.2 : i * R * 0.2;
       const c = P.clone().addScaledVector(rad, -(R - gap));
-      fx.slash({ c, u, v, R, a0: mm - 0.85, a1: mm + 0.85, s: 0.7 + H * 0.05, min: 4, life: 0.34, sweep: 0.1, col: hot, n: 44, delay: style === 'bite' ? 0 : (i + 1) * 0.025 });
+      fx.slash({ c, u, v, R, a0: mm - 0.85, a1: mm + 0.85, s: 0.8 + H * 0.07, min: 4.5, life: 0.36, sweep: 0.1, col: hot, n: 56, delay: style === 'bite' ? 0 : (i + 1) * 0.025 });
     }
     glow(P, 1, 0.05); flashAt(P, 420 + H * 25, 30 + H, 0.3);
   } else if (style === 'horn') {
