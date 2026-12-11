@@ -723,6 +723,7 @@ function lightBodyMaterial(high = true) {
         col += mix(uWarm, uCool, 0.4) * exp(-max(minD, 0.0) * hk) * 0.022 * smoothstep(uPad * 0.95, uPad * 0.35, minD);   // 상자 끝에 닿기 전에 0이 되어 네모 테두리가 안 생김
         col *= 1.0 - uHurt * (0.4 + 0.25 * sin(uTime * 37.0));
         col *= uAlpha * (0.5 + 0.45 * uBright) * uGain;
+        { float mx = max(col.r, max(col.g, col.b)); if (mx > 1.2) col *= (1.2 + log(1.0 + (mx - 1.2) * 0.8)) / mx; } // 날개 뿌리처럼 빛이 겹겹이 쌓이는 곳도 하얀 판이 되지 않게 부드럽게 눌러 줌
         col = clamp(col, 0.0, 16.0); // 너무 센 값(무한대)이 번짐 단계에서 네모로 퍼지지 않게
         if (max(col.r, max(col.g, col.b)) < 0.002) discard;
         vec3 pHit = ro + rd * (tFirst > 0.0 ? tFirst : clamp(t, tb.x, tEnd));

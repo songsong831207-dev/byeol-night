@@ -593,7 +593,7 @@ function attackFx(b, t) {
     const s0 = new THREE.Vector3(b.x, b.y + H * 0.8, b.z), r = new THREE.Vector3(-f.z, 0, f.x);
     for (let i = -2; i <= 2; i++) {
       const p1 = s0.clone().addScaledVector(r, i * H * 0.35).add(new THREE.Vector3(0, H * 0.4, 0));
-      fx.streak({ p0: s0, p1, p2: P.clone().addScaledVector(r, i * ts * 0.4).add(new THREE.Vector3(0, 2, 0)), p3: P.clone().addScaledVector(r, i * ts * 0.15), life: 0.42, delay: Math.abs(i) * 0.03, s: 1.0 + H * 0.02, min: 4.5, c: hot, n: 20, gap: 0.006 });
+      fx.streak({ p0: s0.clone().addScaledVector(r, i * H * 0.22), p1, p2: P.clone().addScaledVector(r, i * ts * 0.4).add(new THREE.Vector3(0, 2, 0)), p3: P.clone().addScaledVector(r, i * ts * 0.15), life: 0.42, delay: Math.abs(i) * 0.03, s: 1.0 + H * 0.02, min: 4.5, c: hot.map((q) => q * 0.8), n: 20, gap: 0.006 }); // 깃털마다 날개 위 다른 자리에서 출발 (한 점에 겹치면 하얀 판이 됨)
     }
     glow(P, 1, 0.3); flashAt(P, 500 + H * 20, 32 + H, 0.3, 0.3);
   } else {
