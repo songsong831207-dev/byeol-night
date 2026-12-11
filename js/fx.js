@@ -52,9 +52,9 @@ export class FX {
     // 빛기둥: 하늘에서 땅으로 내리꽂히는 한 줄기 빛 (카메라를 향해 세운 판)
     this.pillars = [];
     const pg = new THREE.PlaneGeometry(1, 1, 1, 24); pg.translate(0, 0.5, 0);
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 34; i++) {
       const m = new THREE.ShaderMaterial({
-        uniforms: { uA: { value: 0 }, uC: { value: new THREE.Color(1, 0.9, 0.7) }, uF: { value: 0 }, uW: { value: 1 }, uH: { value: 100 }, uT: { value: 0 }, uDir: { value: new THREE.Vector3(0, 1, 0) }, uWT: { value: 1 }, uSoft: { value: 0 } },
+        uniforms: { uA: { value: 0 }, uC: { value: new THREE.Color(1, 0.9, 0.7) }, uF: { value: 0 }, uW: { value: 1 }, uH: { value: 100 }, uT: { value: 0 }, uDir: { value: new THREE.Vector3(0, 1, 0) }, uWT: { value: 1 }, uSoft: { value: 0 }, uK: { value: 0 } },
         vertexShader: /* glsl */`
           uniform float uW, uH, uWT; uniform vec3 uDir; varying vec2 vUv;
           void main(){
@@ -67,12 +67,13 @@ export class FX {
             gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
           }`,
         fragmentShader: /* glsl */`
-          uniform float uA, uF, uT, uSoft; uniform vec3 uC; varying vec2 vUv;
+          uniform float uA, uF, uT, uSoft, uK; uniform vec3 uC; varying vec2 vUv;
           void main(){
             float x = abs(vUv.x - 0.5) * 2.0;
             float y = vUv.y;
             // 내려오는 빛의 앞머리(uF)까지만 보임, 앞머리는 밝고 위로 갈수록 옅어짐
-            float sH = pow(1.0 - uF, 3.0); float head = smoothstep(sH - 0.01 - sH * 0.04, sH + 0.002, y); // 먼 위쪽은 화면에서 짧게 보이니 머리가 땅 가까이로 갈수록 천천히 (화면에서 고르게 내려옴)
+            float sH = pow(1.0 - uF, 3.0); if (uK > 0.0) { float sg = 1.0 - uF; sH = sg * uK / ((1.0 - sg) + sg * uK); } // uK: 가까운 끝/먼 끝 거리 비 → 화면에서 고르게 다가옴
+            float head = smoothstep(sH - 0.01 - sH * 0.04, sH + 0.002, y); // 먼 위쪽은 화면에서 짧게 보이니 머리가 땅 가까이로 갈수록 천천히 (화면에서 고르게 내려옴)
             float core = exp(-x * x * 60.0) * 1.2 + exp(-x * x * 7.0) * 0.35 + exp(-x * 2.5) * 0.08;
             float flick = 0.85 + 0.15 * sin(y * 40.0 - uT * 30.0);
             float fade = smoothstep(0.0, 0.08, y) * (0.35 + 0.65 * smoothstep(1.0, 0.0, y)) * mix(1.0, pow(smoothstep(1.0, 0.0, y), 1.5), uSoft); // uSoft: 짧은 빛은 위끝이 완전히 사라짐
@@ -90,17 +91,17 @@ export class FX {
   // 빛기둥 하나 (x,y,z 땅 위치, h 높이, w 굵기)
   pillar(x, y, z, o = {}) {
     const p = this.pillars.find((q) => !q.on) || this.pillars[0];
-    p.on = true; p.t = 0; p.life = o.life || 1.6; p.delay = o.delay || 0; p.fall = o.fall || 0.35;
+    p.on = true; p.t = 0; p.life = o.life || 1.6; p.delay = o.delay || 0; p.fall = o.fall || 0.35; p.hold = o.hold || 0;
     p.mesh.position.set(x, y, z);
     const u = p.mesh.material.uniforms;
-    u.uH.value = o.h || 400; u.uW.value = o.w || 6; u.uWT.value = o.wt || 1; u.uSoft.value = o.soft || 0; u.uDir.value.copy(o.dir || new THREE.Vector3(0, 1, 0)); u.uC.value.setRGB(...(o.c || [1, 0.9, 0.7])); u.uA.value = 0; u.uF.value = 0;
+    u.uH.value = o.h || 400; u.uW.value = o.w || 6; u.uWT.value = o.wt || 1; u.uSoft.value = o.soft || 0; u.uK.value = o.persp || 0; u.uDir.value.copy(o.dir || new THREE.Vector3(0, 1, 0)); u.uC.value.setRGB(...(o.c || [1, 0.9, 0.7])); u.uA.value = 0; u.uF.value = 0;
   }
   // 별에서 출발해 꼬리를 끌며 흐르는 빛줄기 하나 (점을 촘촘히 이어 하나의 선처럼)
   streak(o) {
     const M = o.n || 26;
     for (let j = 0; j < M; j++) {
       const k = j / M, fall = Math.pow(1 - k, 1.6);
-      this.path({ p0: o.p0, p1: o.p1, p2: o.p2, p3: o.p3, life: o.life || 1.8, delay: (o.delay || 0) + j * (o.gap || 0.007), s: (o.s || 0.5) * (0.25 + 0.75 * fall), min: (o.min || 2.4) * (0.35 + 0.65 * fall), c: (o.c || [1, 0.9, 0.7]).map((v) => v * (0.15 + 0.85 * fall)), ease: o.ease ?? 1 });
+      this.path({ p0: o.p0, p1: o.p1, p2: o.p2, p3: o.p3, life: o.life || 1.8, delay: (o.delay || 0) + j * (o.gap || 0.007), s: (o.s || 0.5) * (0.25 + 0.75 * fall), min: (o.min || 2.4) * (0.35 + 0.65 * fall), c: (o.c || [1, 0.9, 0.7]).map((v) => v * (0.15 + 0.85 * fall)), ease: o.ease ?? 1, persp: o.persp || 0 });
     }
   }
   // 어둠 조각 하나
@@ -159,7 +160,7 @@ export class FX {
   // 곡선을 따라 흐르는 빛 (3차 베지어)
   path(o) {
     if (this.p.length >= this.max) return;
-    this.p.push({ path: [o.p0, o.p1, o.p2, o.p3], life: 0, max: o.life || 1.5, delay: o.delay || 0, c: o.c || [1, 0.88, 0.62], s: o.s || 0.2, min: o.min ?? 2, jitter: o.jitter || 0, seed: Math.random(), x: 0, y: 0, z: 0, ease: o.ease ?? 1, onEnd: o.onEnd });
+    this.p.push({ path: [o.p0, o.p1, o.p2, o.p3], life: 0, max: o.life || 1.5, delay: o.delay || 0, c: o.c || [1, 0.88, 0.62], s: o.s || 0.2, min: o.min ?? 2, jitter: o.jitter || 0, seed: Math.random(), x: 0, y: 0, z: 0, ease: o.ease ?? 1, persp: o.persp || 0, onEnd: o.onEnd });
   }
   burst(x, y, z, n, c, speed = 6, s = 0.12, life = 0.7, delay = 0) {
     for (let i = 0; i < n; i++) {
@@ -174,7 +175,8 @@ export class FX {
       p.t += dt; p.mesh.visible = true;
       const u = p.mesh.material.uniforms, f = p.t / p.life;
       u.uF.value = Math.min(1, p.t / p.fall);
-      u.uA.value = Math.min(1, p.t * 12) * Math.pow(Math.max(0, 1 - f), 1.5);
+      const fh = p.hold ? Math.max(0, (p.t - p.hold) / Math.max(0.01, p.life - p.hold)) : f; // hold: 그때까지는 밝게 있다가 사라짐
+      u.uA.value = Math.min(1, p.t * 12) * Math.pow(Math.max(0, 1 - fh), 1.5);
       u.uT.value = p.t;
       if (f >= 1) { p.on = false; p.mesh.visible = false; }
     }
@@ -214,12 +216,15 @@ export class FX {
       alive.push(p);
       let f = p.life / p.max;
       if (p.path) {
-        const s = p.ease ? f * f * (3 - 2 * f) : f;
-        const [a, b, c, d] = p.path, u = 1 - s;
-        const w0 = u * u * u, w1 = 3 * u * u * s, w2 = 3 * u * s * s, w3 = s * s * s;
-        p.x = a.x * w0 + b.x * w1 + c.x * w2 + d.x * w3;
-        p.y = a.y * w0 + b.y * w1 + c.y * w2 + d.y * w3;
-        p.z = a.z * w0 + b.z * w1 + c.z * w2 + d.z * w3;
+        let s = p.ease ? f * f * (3 - 2 * f) : f;
+        // persp: 먼 하늘에서 가까운 땅 쪽으로 곧게 오는 빛 — 화면에서 고른 빠르기로 보이게 (먼 쪽은 순식간에 지나감)
+        const [a, b, c, d] = p.path;
+        if (p.persp) { s = f / (p.persp * (1 - f) + f); p.x = a.x + (d.x - a.x) * s; p.y = a.y + (d.y - a.y) * s; p.z = a.z + (d.z - a.z) * s; } else {
+          const u = 1 - s, w0 = u * u * u, w1 = 3 * u * u * s, w2 = 3 * u * s * s, w3 = s * s * s;
+          p.x = a.x * w0 + b.x * w1 + c.x * w2 + d.x * w3;
+          p.y = a.y * w0 + b.y * w1 + c.y * w2 + d.y * w3;
+          p.z = a.z * w0 + b.z * w1 + c.z * w2 + d.z * w3;
+        }
         if (p.jitter) { p.x += Math.sin(p.life * 9 + p.seed * 40) * p.jitter; p.z += Math.cos(p.life * 8 + p.seed * 30) * p.jitter; }
       } else {
         const dr = Math.pow(p.drag, dt * 60);

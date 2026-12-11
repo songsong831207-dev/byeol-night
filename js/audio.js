@@ -88,16 +88,67 @@ export class Audio {
     this._bell(f, this.ctx.currentTime, grade <= 2 ? 0.3 : 0.14, grade <= 2 ? 3 : 1.6);
     if (grade <= 2) this._bell(f * 1.5, this.ctx.currentTime + 0.08, 0.12, 3);
   }
-  polaris() { if (this.ok) this._bell(392, this.ctx.currentTime, 0.35, 4.5); }
-  chord(power) {
+  // 소리 한 줄기: 잡음을 거른 '쉬익' (f0→f1 주파수, 길이 dur)
+  _noise(t0, dur, f0, f1, vol, type = 'bandpass', q = 1.2, out = this.master) {
+    const C = this.ctx;
+    const s = C.createBufferSource(); s.buffer = this.noiseBuf; s.loop = true;
+    const f = C.createBiquadFilter(); f.type = type; f.Q.value = q; f.frequency.setValueAtTime(f0, t0); f.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
+    const g = C.createGain(); g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + Math.min(0.05, dur * 0.3)); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    s.connect(f).connect(g).connect(out); s.start(t0, Math.random() * 1.5); s.stop(t0 + dur + 0.05);
+    return g;
+  }
+  _lim() {
+    if (!this.limiter) { const C = this.ctx; this.limiter = C.createDynamicsCompressor(); this.limiter.threshold.value = -10; this.limiter.ratio.value = 8; this.limiter.attack.value = 0.003; this.limiter.release.value = 0.25; this.limiter.connect(this.master); }
+    return this.limiter;
+  }
+  // 소환: 별마다 띵·띵·띵 (이을수록 높아짐) → 빛줄기가 뻗는 소리 → 허공에 빛이 모이며 차오르는 소리
+  //   → 내리꽂히는 소리 → 땅을 울리는 쿵 + 터지는 소리 + 화음
+  summon(grades, gap, T1, T2, T3, T0, power) {
     if (!this.ok) return;
-    const C = this.ctx, t0 = C.currentTime;
+    const C = this.ctx, t = C.currentTime, L = this._lim();
+    const P = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.7, 1318.5, 1568, 1760, 2093];
+    grades.forEach((g, i) => {
+      const f = P[Math.min(P.length - 1, Math.round(i * (P.length - 1) / Math.max(1, grades.length - 1)))];
+      const v = g <= 1 ? 0.3 : g <= 3 ? 0.22 : 0.15;
+      this._bell(f, t + i * gap, v, 1.6);
+      this._bell(f * 2, t + i * gap + 0.004, v * 0.35, 0.7);
+    });
+    // 빛줄기가 뻗어 나감
+    this._noise(t + T1, T2 - T1 + 0.1, 6000, 1400, 0.16, 'bandpass', 0.9, L);
+    this._bell(1568, t + T1, 0.08, 1.2);
+    // 허공에서 빛이 차오름: 점점 높아지는 소리
+    const o = C.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(110, t + T2); o.frequency.exponentialRampToValueAtTime(440, t + T3);
+    const lp = C.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(300, t + T2); lp.frequency.exponentialRampToValueAtTime(2400, t + T3);
+    const og = C.createGain(); og.gain.setValueAtTime(0.0001, t + T2); og.gain.exponentialRampToValueAtTime(0.09, t + T3); og.gain.exponentialRampToValueAtTime(0.0001, t + T0 + 0.05);
+    o.connect(lp).connect(og); og.connect(L); og.connect(this.verb); o.start(t + T2); o.stop(t + T0 + 0.1);
+    this._noise(t + T2, T3 - T2, 400, 3000, 0.1, 'bandpass', 2, L);
+    // 내리꽂힘
+    this._noise(t + T3, T0 - T3 + 0.08, 5000, 500, 0.3, 'bandpass', 0.8, L);
+    // 착지: 낮게 울리는 쿵
+    const k = Math.min(1, power / 260);
+    const b = C.createOscillator(); b.type = 'sine'; b.frequency.setValueAtTime(110, t + T0); b.frequency.exponentialRampToValueAtTime(30, t + T0 + 0.9);
+    const bg = C.createGain(); bg.gain.setValueAtTime(0.0001, t + T0); bg.gain.exponentialRampToValueAtTime(0.75 + 0.25 * k, t + T0 + 0.01); bg.gain.exponentialRampToValueAtTime(0.0001, t + T0 + 1.4);
+    b.connect(bg).connect(L); b.start(t + T0); b.stop(t + T0 + 1.5);
+    const b2 = C.createOscillator(); b2.type = 'triangle'; b2.frequency.setValueAtTime(220, t + T0); b2.frequency.exponentialRampToValueAtTime(55, t + T0 + 0.3);
+    const bg2 = C.createGain(); bg2.gain.setValueAtTime(0.0001, t + T0); bg2.gain.exponentialRampToValueAtTime(0.35, t + T0 + 0.005); bg2.gain.exponentialRampToValueAtTime(0.0001, t + T0 + 0.35);
+    b2.connect(bg2).connect(L); b2.start(t + T0); b2.stop(t + T0 + 0.4);
+    // 터지는 소리 (짧고 날카로움 + 넓게 퍼지는 우르릉)
+    this._noise(t + T0, 0.12, 4000, 1500, 0.45, 'highpass', 0.7, L);
+    const rg = this._noise(t + T0, 1.6, 1400, 120, 0.4, 'lowpass', 0.6, L); void rg;
+    this._noise(t + T0 + 0.02, 2.2, 900, 200, 0.12, 'lowpass', 0.5, this.verb);
+    this._bell(1046.5, t + T0, 0.16, 3); this._bell(1568, t + T0 + 0.03, 0.1, 3);
+    this.chord(power, T0);
+  }
+  polaris() { if (this.ok) this._bell(392, this.ctx.currentTime, 0.35, 4.5); }
+  chord(power, delay = 0) {
+    if (!this.ok) return;
+    const C = this.ctx, t0 = C.currentTime + delay;
     const roots = [261.63, 329.63, 392.0, 493.88, 587.33];
     const n = power > 200 ? 5 : power > 60 ? 4 : 3;
     for (let i = 0; i < n; i++) {
       const o = C.createOscillator(); o.type = i % 2 ? 'triangle' : 'sine'; o.frequency.value = roots[i] * (power > 200 ? 0.5 : 1);
       const g = C.createGain(); g.gain.value = 0;
-      g.gain.linearRampToValueAtTime(0.07, t0 + 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 4.5);
+      g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(0.07, t0 + 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 4.5);
       o.connect(g); g.connect(this.master); g.connect(this.verb); o.start(t0); o.stop(t0 + 4.6);
     }
   }
