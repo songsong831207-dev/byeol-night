@@ -504,7 +504,7 @@ function beastMul(b) {
 function damageDemon(d, dmg, b) {
   if (!d.alive) return;
   if (G.combos.hunt && d.target && d.target.con && d.target.con.ability === 'decoy') dmg *= 1.4;
-  d.hp -= dmg; d.hitFlash = 0.15;
+  d.hp -= dmg; d.hitFlash = 0.3;
   // 빛에 맞은 어둠이 찢겨 나감: 맞은 반대쪽으로 검은 조각, 찢긴 자리엔 잉걸 불티
   const cy = d.y + d.alt + d.size * 0.5;
   let dir = null;
@@ -559,13 +559,13 @@ function attackFx(b, t) {
     for (let i = 0; i < 26; i++) fx.spawn({ x: P.x, y: P.y, z: P.z, vx: f.x * 9 + rand(-4, 4), vy: 2 + Math.random() * 7, vz: f.z * 9 + rand(-4, 4), s: 0.45, min: 2.6, life: 0.7, c: hot, g: -9, drag: 0.94 });
     glow(P, 1.3, 0); flashAt(P, 650 + H * 30, 38 + H, 0.35);
   } else if (style === 'blade') {
-    // 무기를 크게 휘두름: 신수 앞쪽으로 반달 모양 빛의 궤적
-    const c = new THREE.Vector3(b.x, b.y + H * 0.5, b.z), r = new THREE.Vector3(-f.z, 0, f.x);
-    const R = Math.min(L + ts * 0.6, H * 1.1 + 4), dn = new THREE.Vector3(0, -0.35, 0);
-    const u = f.clone().add(dn).normalize(), v = r.clone().addScaledVector(new THREE.Vector3(0, 1, 0), 0.25).normalize();
-    const sgn = Math.random() < 0.5 ? 1 : -1;
-    fx.slash({ c, u, v, R, a0: -1.25 * sgn, a1: 1.25 * sgn, s: 0.9 + H * 0.06, min: 4.5, life: 0.4, sweep: 0.14, col: hot, n: 64, taper: 0.25 });
-    fx.slash({ c, u, v, R: R * 0.9, a0: -1.0 * sgn, a1: 1.0 * sgn, s: 0.5 + H * 0.03, min: 3, life: 0.3, sweep: 0.14, col: col.map((q) => q * 0.6), n: 40, delay: 0.02 });
+    // 무기를 크게 휘두름: 어깨 위에서 적 쪽으로 내리긋는 반달 모양 빛의 궤적 (화면을 향한 면이라 어느 쪽에서 봐도 보임)
+    const side = Math.sign(f.x * camR.x + f.z * camR.z) || 1;
+    const c = new THREE.Vector3(b.x, b.y + H * 0.5, b.z).addScaledVector(f, Math.min(L * 0.35, H * 0.2));
+    const R = clamp(L * 0.75 + ts * 0.5, H * 0.4, H * 0.7);
+    const u = camR.clone().multiplyScalar(side), v = camU;
+    fx.slash({ c, u, v, R, a0: 2.1, a1: -0.75, s: 0.9 + H * 0.06, min: 4.5, life: 0.42, sweep: 0.16, col: hot, n: 70, taper: -0.2 });
+    fx.slash({ c, u, v, R: R * 0.88, a0: 1.9, a1: -0.6, s: 0.7 + H * 0.04, min: 3.4, life: 0.3, sweep: 0.16, col: col.map((q) => q * 0.5), n: 70, delay: 0.02 });
     glow(P, 1.2, 0.07); flashAt(P, 700 + H * 30, 42 + H, 0.35, 0.06);
   } else if (style === 'sting') {
     // 독침·이빨: 번개처럼 꽂히는 짧은 찌르기

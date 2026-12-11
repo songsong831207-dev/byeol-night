@@ -81,7 +81,9 @@ export class DemonSystem {
           float a = exp(-r * r * (2.2 + 2.0 * sm)) * (0.45 + 0.9 * sm * sm) * vA * 1.25; // 테두리 없는 부드러운 연기 덩이
           if (a < 0.01) discard;
           // 가장자리 연기엔 꺼져 가는 불씨 같은 검붉은 기운: 어두운 땅 위에서도 형체가 읽히게
-          vec3 c = mix(vec3(0.002, 0.001, 0.004), vec3(0.05, 0.008, 0.016), vE * sm * sm * 0.8);
+          float em = vE * sm * sm;
+          vec3 c = mix(vec3(0.002, 0.001, 0.004), vec3(0.11, 0.015, 0.025), clamp(em, 0.0, 1.0));
+          c += vec3(1.0, 0.36, 0.08) * max(0.0, em - 0.9) * 0.6; // 빛에 맞은 자리는 타들어 가는 주황 잉걸
           gl_FragColor = vec4(c, clamp(a, 0.0, 0.92));
         }`,
       transparent: true, depthWrite: false, blending: THREE.NormalBlending,
@@ -164,7 +166,7 @@ export class DemonSystem {
         P[k * 3 + 1] = d.y + d.alt + wy;
         P[k * 3 + 2] = d.z - wx * sy + wz * cy;
         A[k] = fade * (1 - life * life) * (a.edge ? 0.6 : 0.95) * (d.hitFlash > 0 ? 0.6 : 1);
-        E[k] = a.edge ? 1 : 0.15 + d.hitFlash;
+        E[k] = (a.edge ? 0.8 : 0.15) + d.hitFlash * 6;
         S[k] = sz * (0.075 + a.seed * 0.085) * (d.type === 'bat' ? 0.7 : 1);
         k++;
       }
