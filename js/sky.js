@@ -33,7 +33,12 @@ function makeStarMaterial(boost = 1) {
         vI = I; vTw = tw; vSeed = aSeed; vSc = sc;
         vSpike = smoothstep(1.05, 1.8, I);
         // 지평선 근처는 붉게(대기 소광), 반짝일 때 색이 살짝 흔들림
-        vec3 c = mix(aColor, aColor * vec3(1.12, 0.9, 0.72), (1.0 - smoothstep(0.0, 0.25, alt)) * 0.7);
+        // 별 고유색을 사진처럼 분명하게: 뜨거운 별은 맑은 청백, 차가운 별은 주황 (초록·보라로 새지 않게 정해진 색으로)
+        float w = aColor.r - aColor.b;
+        vec3 base = mix(vec3(1.0, 0.97, 0.93), vec3(0.5, 0.65, 1.0), smoothstep(0.0, -0.11, w));
+        base = mix(base, vec3(1.0, 0.9, 0.72), smoothstep(0.05, 0.2, w));
+        base = mix(base, vec3(1.0, 0.66, 0.38), smoothstep(0.2, 0.42, w));
+        vec3 c = mix(base, base * vec3(1.12, 0.9, 0.72), (1.0 - smoothstep(0.0, 0.25, alt)) * 0.7);
         c *= 1.0 + sc * 0.22 * vec3(sin(t * 17.0 + aSeed * 9.0), sin(t * 19.0 + aSeed * 5.0 + 2.0), sin(t * 15.0 + aSeed * 3.0 + 4.0));
         vColor = mix(c, vec3(0.72, 0.76, 0.84), aSleep * 0.8);
         float s = uPx * (3.0 + 34.0 * pow(max(I, 0.0), 0.85) + vSpike * 30.0);
@@ -66,7 +71,7 @@ function makeStarMaterial(boost = 1) {
           sp = (h + v * 0.85) * vSpike * 0.22 * (0.8 + 0.4 * vTw);
         }
         float tw = vTw;
-        vec3 white = vec3(1.0, 0.98, 0.95);
+        vec3 white = mix(vec3(1.0, 0.98, 0.95), vColor, 0.35);
         vec3 col = white * core * min(I * 1.6 + 0.12, 2.6) * tw
                  + vColor * 1.15 * moff * I * 0.55 * (0.85 + 0.15 * tw)
                  + vColor * (scat + sp);
