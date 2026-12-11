@@ -78,7 +78,7 @@ export class DemonSystem {
         void main(){
           vec2 q = gl_PointCoord * 2.0 - 1.0; float r = length(q);
           float sm = n(q * 2.5 + vS * 40.0 + uTime * 0.4) * 0.6 + n(q * 5.0 - uTime * 0.7) * 0.4;
-          float a = exp(-r * r * 2.6) * (0.6 + 0.8 * sm) * vA * 1.25; // 테두리 없는 부드러운 연기 덩이
+          float a = exp(-r * r * (2.2 + 2.0 * sm)) * (0.45 + 0.9 * sm * sm) * vA * 1.25; // 테두리 없는 부드러운 연기 덩이
           if (a < 0.01) discard;
           // 가장자리 연기엔 꺼져 가는 불씨 같은 검붉은 기운: 어두운 땅 위에서도 형체가 읽히게
           vec3 c = mix(vec3(0.002, 0.001, 0.004), vec3(0.05, 0.008, 0.016), vE * sm * sm * 0.8);
@@ -155,8 +155,8 @@ export class DemonSystem {
         if (d.type === 'crawler') lx += Math.sin(t * 3 + a.seed * 6) * 0.06;
         // 연기가 위로 피어오르다 사라짐
         const life = (t * (0.25 + a.seed * 0.35) + a.seed * 7) % 1;
-        const tx = Math.sin(t * 1.3 + a.seed * 30) * 0.06 + Math.sin(t * 0.7 + a.seed * 11) * 0.05;
-        const tz = Math.cos(t * 1.1 + a.seed * 21) * 0.06;
+        const tx = Math.sin(t * 1.9 + a.seed * 30) * 0.08 + Math.sin(t * 0.7 + a.seed * 11) * 0.06;
+        const tz = Math.cos(t * 1.6 + a.seed * 21) * 0.08;
         lx += tx; lz += tz; ly += life * (a.edge ? 0.35 : 0.12);
         let wx = lx * sz, wy = ly * sz, wz = lz * sz;
         if (!d.alive) { const s = 1 + d.dead * 2.5; wx *= s; wz *= s; wy = wy * (1 + d.dead) + d.dead * 3 * a.seed * sz; }
@@ -166,6 +166,26 @@ export class DemonSystem {
         A[k] = fade * (1 - life * life) * (a.edge ? 0.6 : 0.95) * (d.hitFlash > 0 ? 0.6 : 1);
         E[k] = a.edge ? 1 : 0.15 + d.hitFlash;
         S[k] = sz * (0.075 + a.seed * 0.085) * (d.type === 'bat' ? 0.7 : 1);
+        k++;
+      }
+      // 몸에서 풀려 나와 바람에 흩어지는 연기 꼬리 (형체 경계를 흐림)
+      const nw = Math.round(an.length * (d.T.boss ? 0.35 : 0.5));
+      for (let i = 0; i < nw && k < this.max; i++) {
+        const a = an[(i * 7) % an.length], sd = (a.seed * 13.7 + i * 0.618) % 1;
+        const life = (t * (0.16 + sd * 0.18) + sd * 11) % 1;
+        let lx = a.p[0], ly = a.p[1], lz = a.p[2];
+        const curl = life * 0.22;
+        lx += Math.sin(life * 7 + sd * 20) * curl; lz += Math.cos(life * 6 + sd * 15) * curl;
+        ly += life * (0.22 + sd * 0.3) + life * life * 0.18;
+        let wx = lx * sz, wy = ly * sz, wz = lz * sz;
+        if (!d.alive) { const sc = 1 + d.dead * 2.5; wx *= sc; wz *= sc; wy = wy * (1 + d.dead) + d.dead * 3 * sd * sz; }
+        const drift = life * life * sz * 0.9;
+        P[k * 3] = d.x + wx * cy + wz * sy + drift * 0.8;
+        P[k * 3 + 1] = d.y + d.alt + wy;
+        P[k * 3 + 2] = d.z - wx * sy + wz * cy + drift * 0.35;
+        A[k] = fade * Math.sin(Math.PI * life) * (0.16 + 0.12 * (1 - sd)) * (d.hitFlash > 0 ? 0.6 : 1);
+        E[k] = 0.35 * (1 - life);
+        S[k] = sz * (0.08 + 0.2 * life + sd * 0.05) * (d.type === 'bat' ? 0.7 : 1);
         k++;
       }
       // 눈
