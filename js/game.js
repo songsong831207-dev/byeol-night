@@ -197,15 +197,17 @@ function summon(c, viaStroke = true) {
   const cp = camera.position.clone().addScaledVector(cen, 2600);
   const land = new THREE.Vector3(lx, terrainH(lx, lz) + 2, lz);
   const top = land.clone().add(new THREE.Vector3(0, 320, 0)).lerp(cp, 0.12);
+  // 별마다 한 줄기 빛이 꼬리를 끌며 한 점으로 모이고 → 한 줄기 빛기둥이 땅에 내리꽂힘
+  const warm = light > 200 ? [1, 0.92, 0.78] : [1, 0.87, 0.64];
   c.stars.forEach((id, i) => {
     const sp = camera.position.clone().addScaledVector(starWorld(id).sub(camera.position).normalize(), 2600);
-    const n = 10 + Math.min(30, lightOf(S[id].grade) * 0.4);
-    for (let k = 0; k < n; k++) {
-      fx.path({ p0: sp, p1: sp.clone().lerp(cp, 0.85), p2: top, p3: land.clone().add(new THREE.Vector3(rand(-1, 1), 0, rand(-1, 1))), life: 2.0 + rand(0, 0.5), delay: 0.45 + i * 0.03 + k * 0.025, s: 0.35 + lightOf(S[id].grade) * 0.003, min: 1.6 + Math.min(2.5, lightOf(S[id].grade) * 0.03), c: [1, 0.86, 0.6], jitter: 0.4 });
-    }
+    const L = lightOf(S[id].grade);
+    fx.streak({ p0: sp, p1: sp.clone().lerp(cp, 0.6), p2: cp.clone().lerp(top, 0.25), p3: top, life: 1.25, delay: 0.35 + i * 0.05, s: 0.5 + L * 0.004, min: 2.2 + Math.min(2.2, L * 0.025), c: warm, n: 30, gap: 0.006 });
   });
-  const beamN = Math.min(260, 60 + light * 0.6);
-  for (let k = 0; k < beamN; k++) fx.path({ p0: cp, p1: cp.clone().lerp(top, 0.5), p2: top, p3: land, life: 1.4, delay: 1.0 + (k / beamN) * 1.4, s: 0.6 + (light > 200 ? 0.6 : 0), min: light > 200 ? 3.5 : 2.2, c: [0.9, 0.85, 0.75], jitter: 0.8 });
+  // 모인 빛이 땅으로
+  fx.streak({ p0: top, p1: top.clone().lerp(land, 0.3), p2: top.clone().lerp(land, 0.7), p3: land, life: 0.55, delay: 1.55, s: 1.4, min: 6, c: [1, 0.95, 0.85], n: 34, gap: 0.004, ease: 0 });
+  fx.pillar(land.x, land.y - 2, land.z, { delay: 2.05, life: 1.7, h: 520, w: light > 200 ? 9 : 6, c: warm, fall: 0.12 });
+  fx.burst(land.x, land.y, land.z, 40 + Math.min(60, light * 0.2), [1, 0.9, 0.72], 9, 0.18, 0.9, 2.1);
   b.landAt = 2.6;
   audio.chord(light);
   if (light >= 200) G.flash = 1.6;

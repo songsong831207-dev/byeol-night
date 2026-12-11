@@ -22,6 +22,58 @@ export class FX {
     this.points.frustumCulled = false;
     this.points.renderOrder = 7;
     scene.add(this.points);
+    // 빛기둥: 하늘에서 땅으로 내리꽂히는 한 줄기 빛 (카메라를 향해 세운 판)
+    this.pillars = [];
+    const pg = new THREE.PlaneGeometry(1, 1, 1, 24); pg.translate(0, 0.5, 0);
+    for (let i = 0; i < 6; i++) {
+      const m = new THREE.ShaderMaterial({
+        uniforms: { uA: { value: 0 }, uC: { value: new THREE.Color(1, 0.9, 0.7) }, uF: { value: 0 }, uW: { value: 1 }, uH: { value: 100 }, uT: { value: 0 } },
+        vertexShader: /* glsl */`
+          uniform float uW, uH; varying vec2 vUv;
+          void main(){
+            vUv = uv;
+            vec3 base = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+            vec3 up = vec3(0.0, 1.0, 0.0);
+            vec3 toCam = normalize(cameraPosition - base); vec3 side = normalize(cross(up, toCam));
+            vec3 wp = base + side * position.x * uW + up * position.y * uH;
+            gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+          }`,
+        fragmentShader: /* glsl */`
+          uniform float uA, uF, uT; uniform vec3 uC; varying vec2 vUv;
+          void main(){
+            float x = abs(vUv.x - 0.5) * 2.0;
+            float y = vUv.y;
+            // 내려오는 빛의 앞머리(uF)까지만 보임, 앞머리는 밝고 위로 갈수록 옅어짐
+            float head = 1.0 - smoothstep(uF - 0.02, uF + 0.02, 1.0 - y);
+            float core = exp(-x * x * 60.0) * 1.2 + exp(-x * x * 7.0) * 0.35 + exp(-x * 2.5) * 0.08;
+            float flick = 0.85 + 0.15 * sin(y * 40.0 - uT * 30.0);
+            float fade = smoothstep(0.0, 0.08, y) * (0.35 + 0.65 * smoothstep(1.0, 0.0, y));
+            float glowBase = exp(-y * 28.0) * 0.6;
+            vec3 c = uC * (core * flick * fade + glowBase * exp(-x * 3.0)) * head * uA;
+            gl_FragColor = vec4(c, 1.0);
+          }`,
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      });
+      const mesh = new THREE.Mesh(pg, m); mesh.visible = false; mesh.frustumCulled = false; mesh.renderOrder = 8;
+      scene.add(mesh);
+      this.pillars.push({ mesh, t: 0, life: 0, delay: 0, on: false });
+    }
+  }
+  // 빛기둥 하나 (x,y,z 땅 위치, h 높이, w 굵기)
+  pillar(x, y, z, o = {}) {
+    const p = this.pillars.find((q) => !q.on) || this.pillars[0];
+    p.on = true; p.t = 0; p.life = o.life || 1.6; p.delay = o.delay || 0; p.fall = o.fall || 0.35;
+    p.mesh.position.set(x, y, z);
+    const u = p.mesh.material.uniforms;
+    u.uH.value = o.h || 400; u.uW.value = o.w || 6; u.uC.value.setRGB(...(o.c || [1, 0.9, 0.7])); u.uA.value = 0; u.uF.value = 0;
+  }
+  // 별에서 출발해 꼬리를 끌며 흐르는 빛줄기 하나 (점을 촘촘히 이어 하나의 선처럼)
+  streak(o) {
+    const M = o.n || 26;
+    for (let j = 0; j < M; j++) {
+      const k = j / M, fall = Math.pow(1 - k, 1.6);
+      this.path({ p0: o.p0, p1: o.p1, p2: o.p2, p3: o.p3, life: o.life || 1.8, delay: (o.delay || 0) + j * (o.gap || 0.007), s: (o.s || 0.5) * (0.25 + 0.75 * fall), min: (o.min || 2.4) * (0.35 + 0.65 * fall), c: (o.c || [1, 0.9, 0.7]).map((v) => v * (0.15 + 0.85 * fall)), ease: o.ease ?? 1 });
+    }
   }
   // 자유 입자
   spawn(o) {
@@ -34,13 +86,23 @@ export class FX {
     if (this.p.length >= this.max) return;
     this.p.push({ path: [o.p0, o.p1, o.p2, o.p3], life: 0, max: o.life || 1.5, delay: o.delay || 0, c: o.c || [1, 0.88, 0.62], s: o.s || 0.2, min: o.min ?? 2, jitter: o.jitter || 0, seed: Math.random(), x: 0, y: 0, z: 0, ease: o.ease ?? 1, onEnd: o.onEnd });
   }
-  burst(x, y, z, n, c, speed = 6, s = 0.12, life = 0.7) {
+  burst(x, y, z, n, c, speed = 6, s = 0.12, life = 0.7, delay = 0) {
     for (let i = 0; i < n; i++) {
       const a = Math.random() * 6.28, b = Math.random() * 2 - 1, r = Math.sqrt(1 - b * b), v = speed * (0.3 + Math.random());
-      this.spawn({ x, y, z, vx: Math.cos(a) * r * v, vy: Math.abs(b) * v * 0.8 + 1, vz: Math.sin(a) * r * v, c, s: s * (0.5 + Math.random()), life: life * (0.6 + Math.random() * 0.8), drag: 0.92, g: -4 });
+      this.spawn({ x, y, z, vx: Math.cos(a) * r * v, vy: Math.abs(b) * v * 0.8 + 1, vz: Math.sin(a) * r * v, c, s: s * (0.5 + Math.random()), life: life * (0.6 + Math.random() * 0.8), drag: 0.92, g: -4, delay });
     }
   }
   update(dt) {
+    for (const p of this.pillars) {
+      if (!p.on) continue;
+      if (p.delay > 0) { p.delay -= dt; continue; }
+      p.t += dt; p.mesh.visible = true;
+      const u = p.mesh.material.uniforms, f = p.t / p.life;
+      u.uF.value = Math.min(1, p.t / p.fall);
+      u.uA.value = Math.min(1, p.t * 12) * Math.pow(Math.max(0, 1 - f), 1.5);
+      u.uT.value = p.t;
+      if (f >= 1) { p.on = false; p.mesh.visible = false; }
+    }
     const P = this.points.geometry.attributes.position.array, C = this.points.geometry.attributes.aColor.array;
     const S = this.points.geometry.attributes.aSize.array, M = this.points.geometry.attributes.aMin.array;
     let k = 0;
