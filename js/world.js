@@ -27,9 +27,8 @@ function n3(x, y, z) {
     L(L(h3(xi, yi, zi + 1), h3(xi + 1, yi, zi + 1), xf), L(h3(xi, yi + 1, zi + 1), h3(xi + 1, yi + 1, zi + 1), xf), yf), zf) * 2 - 1;
 }
 // 높이 1, 밑동 0의 침엽수 한 그루
-function conifer(rnd, tiers) {
+function conifer(rnd, tiers, RS = 22) {
   const pos = [], col = [], idx = [];
-  const RS = 22;
   const push = (x, y, z, c) => { pos.push(x, y, z); col.push(c[0], c[1], c[2]); return pos.length / 3 - 1; };
   // 줄기
   const bark = [0.09, 0.07, 0.05];
@@ -97,6 +96,8 @@ function broadleaf(rnd) {
   g.computeVertexNormals();
   return g;
 }
+
+function smoothEdge(r, a, b) { const t = Math.min(1, Math.max(0, (r - a) / (b - a))); return 0.35 + 0.65 * t * t * (3 - 2 * t); }
 
 export class World {
   constructor(scene, quality) {
@@ -200,7 +201,7 @@ export class World {
     blade.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     blade.setIndex(ix);
     blade.computeVertexNormals();
-    const mat = new THREE.MeshStandardMaterial({ color: 0x2c3a1e, roughness: 0.85, side: THREE.DoubleSide });
+    const mat = new THREE.MeshStandardMaterial({ color: 0x1f2a16, roughness: 0.85, side: THREE.DoubleSide });
     const U = this.uniforms;
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.uTime = U.uTime; sh.uniforms.uWind = U.uWind;
@@ -305,7 +306,8 @@ export class World {
   _trees() {
     // 침엽수: 가지 층이 아래로 처지고 끝이 들쭉날쭉한 실루엣 + 둥근 활엽수
     const rnd = mulberry(5);
-    const kinds = [conifer(mulberry(11), 11), conifer(mulberry(23), 8), conifer(mulberry(37), 14), broadleaf(mulberry(41))];
+    const RSn = this.q.high ? 16 : 12;
+    const kinds = [conifer(mulberry(11), 11, RSn), conifer(mulberry(23), 8, RSn), conifer(mulberry(37), 13, RSn), broadleaf(mulberry(41))];
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide });
     mat.onBeforeCompile = (sh) => {
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vTp;')
@@ -325,24 +327,53 @@ export class World {
           { float ne = 0.006; vec3 gq = vec3(needles(vTp + vec3(ne,0,0)), needles(vTp + vec3(0,ne,0)), needles(vTp + vec3(0,0,ne))) - nd;
             normal = normalize(normal - (viewMatrix * vec4(gq / ne * 0.012, 0.0)).xyz); }`);
     };
-    const N = this.q.high ? 1500 : 760;
-    const meshes = kinds.map((g) => new THREE.InstancedMesh(g, mat, N));
+    // 가까운 숲은 자세한 나무, 먼 숲은 가지 층을 줄인 나무로 빽빽하게 (빈 공터가 보이지 않게)
+    kinds.push(conifer(mulberry(51), 6, 9), conifer(mulberry(63), 5, 8));
+    const hi = this.q.high;
+    const NEAR = hi ? 3000 : 1000, FAR = hi ? 7000 : 2400;
+    const caps = [NEAR * 0.3, NEAR * 0.3, NEAR * 0.25, NEAR * 0.2, FAR * 0.5, FAR * 0.5].map(Math.round);
+    const meshes = kinds.map((g, i) => new THREE.InstancedMesh(g, mat, caps[i]));
     const cnt = kinds.map(() => 0);
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), pos = new THREE.Vector3();
-    let n = 0, guard = 0;
-    while (n < N && guard++ < 100000) {
-      const r = 95 + 900 * Math.pow(rnd(), 1.2), a = rnd() * Math.PI * 2;
-      const x = Math.cos(a) * r, z = Math.sin(a) * r;
-      const clump = fbm(x * 0.01 + 50, z * 0.01, 3);
-      if (clump < 0.05) continue;
-      const k = rnd() < 0.18 ? 3 : Math.floor(rnd() * 3);
-      const h = (k === 3 ? 6 : 8) + rnd() * 9;
-      q.setFromEuler(new THREE.Euler((rnd() - 0.5) * 0.06, rnd() * 6.28, (rnd() - 0.5) * 0.06));
-      const w = 0.85 + rnd() * 0.3;
+    const place = (k, x, z, h, w) => {
+      if (cnt[k] >= caps[k]) return false;
+      q.setFromEuler(new THREE.Euler((rnd() - 0.5) * 0.07, rnd() * 6.28, (rnd() - 0.5) * 0.07));
       s.set(h * w, h, h * w);
       m4.compose(pos.set(x, terrainH(x, z) - 0.3, z), q, s);
       meshes[k].setMatrixAt(cnt[k]++, m4);
-      n++;
+      return true;
+    };
+    // 1) 들판의 작은 숲덩이·외딴 나무 (전장은 트이게, 덩어리로 모여 남)
+    let guard = 0, n = 0;
+    while (n < (hi ? 200 : 90) && guard++ < 60000) {
+      const r = 55 + 85 * rnd(), a = rnd() * Math.PI * 2;
+      const x = Math.cos(a) * r, z = Math.sin(a) * r;
+      const cl = fbm(x * 0.025 + 50, z * 0.025, 3);
+      if (cl < 0.28 && rnd() > 0.03) continue;
+      const k = rnd() < 0.22 ? 3 : Math.floor(rnd() * 3);
+      if (place(k, x, z, (k === 3 ? 5 : 6) + rnd() * 8, 0.8 + rnd() * 0.35)) n++;
+    }
+    // 2) 숲 가장자리부터 이어지는 빽빽한 숲 (가까운 띠)
+    guard = 0;
+    while (guard++ < 200000) {
+      const r = 148 + 140 * Math.pow(rnd(), 0.8), a = rnd() * Math.PI * 2;
+      const x = Math.cos(a) * r, z = Math.sin(a) * r;
+      const edge = smoothEdge(r, 148, 185);
+      if (rnd() > edge * (0.75 + 0.25 * fbm(x * 0.02, z * 0.02 + 9, 2))) continue;
+      const k = rnd() < 0.16 ? 3 : Math.floor(rnd() * 3);
+      if (cnt[k] >= caps[k]) { if (cnt.slice(0, 4).every((c, i) => c >= caps[i])) break; continue; }
+      place(k, x, z, (k === 3 ? 7 : 9) + rnd() * 11, 0.75 + rnd() * 0.4);
+    }
+    // 3) 먼 숲: 산자락까지 덮음
+    guard = 0;
+    while (guard++ < 300000) {
+      const r = 280 + 770 * Math.pow(rnd(), 1.1), a = rnd() * Math.PI * 2;
+      const x = Math.cos(a) * r, z = Math.sin(a) * r;
+      const k = 4 + (rnd() < 0.5 ? 0 : 1);
+      if (cnt[4] >= caps[4] && cnt[5] >= caps[5]) break;
+      if (cnt[k] >= caps[k]) continue;
+      const big = 1 + r * 0.0012;
+      place(k, x, z, (10 + rnd() * 12) * big, 0.7 + rnd() * 0.35);
     }
     meshes.forEach((m, i) => { m.count = cnt[i]; this.scene.add(m); });
   }
@@ -371,7 +402,7 @@ export class World {
   }
 
   _lights() {
-    this.hemi = new THREE.HemisphereLight(0x3a4c78, 0x080a08, 0.55);
+    this.hemi = new THREE.HemisphereLight(0x2c3a5e, 0x050605, 0.32);
     this.scene.add(this.hemi);
     this.moonLight = new THREE.DirectionalLight(0xa9bce6, 0.9);
     this.scene.add(this.moonLight);
@@ -382,9 +413,9 @@ export class World {
   update(dt, t, moonDir, dawn, px) {
     this.uniforms.uTime.value = t;
     this.moonLight.position.copy(moonDir).multiplyScalar(500);
-    this.moonLight.intensity = (0.9 * Math.max(0, Math.min(1, moonDir.y * 4))) * (1 - dawn * 0.3) + dawn * 1.4;
+    this.moonLight.intensity = (0.5 * Math.max(0, Math.min(1, moonDir.y * 4))) * (1 - dawn * 0.3) + dawn * 1.4;
     this.moonLight.color.setRGB(0.66 + dawn * 0.34, 0.74 + dawn * 0.06, 0.9 - dawn * 0.3);
-    this.hemi.intensity = 0.55 + dawn * 1.4;
+    this.hemi.intensity = 0.32 + dawn * 1.5;
     this.scene.fog.color.setRGB(0.039 + dawn * 0.2, 0.07 + dawn * 0.17, 0.133 + dawn * 0.2);
     // 반딧불
     const P = this.ffPts.geometry.attributes.position.array, A = this.ffPts.geometry.attributes.aA.array;

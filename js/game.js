@@ -36,7 +36,7 @@ camera.position.copy(EYE);
 const sky = new Sky(scene);
 const world = new World(scene, Q);
 const demons = new DemonSystem(scene, Q);
-const fx = new FX(scene, Q.high ? 14000 : 7000);
+const fx = new FX(scene, Q.high ? 16000 : 7000, { flashLights: Q.high ? 4 : 2 });
 const audio = new Audio();
 
 const composer = new EffectComposer(renderer);
@@ -505,13 +505,89 @@ function damageDemon(d, dmg, b) {
   if (!d.alive) return;
   if (G.combos.hunt && d.target && d.target.con && d.target.con.ability === 'decoy') dmg *= 1.4;
   d.hp -= dmg; d.hitFlash = 0.15;
-  fx.burst(d.x, d.y + d.alt + d.size * 0.5, d.z, 6, [1, 0.88, 0.65], 5, 0.18, 0.5);
-  if (d.hp <= 0) killDemon(d);
+  // 빛에 맞은 어둠이 찢겨 나감: 맞은 반대쪽으로 검은 조각, 찢긴 자리엔 잉걸 불티
+  const cy = d.y + d.alt + d.size * 0.5;
+  let dir = null;
+  if (b) { const dx = d.x - b.x, dz = d.z - b.z, L = Math.hypot(dx, dz) || 1; dir = [dx / L, dz / L]; }
+  const n = Math.round(clamp(6 + dmg * 0.5, 8, Q.high ? 34 : 16));
+  fx.darkBurst(d.x, cy, d.z, n, 5 + d.size * 1.5, d.size * 0.6, 1.2, dir);
+  fx.burst(d.x, cy, d.z, Math.round(n * 0.7), [1, 0.62, 0.32], 7, 0.3, 0.6);
+  if (d.hp <= 0) killDemon(d, dir);
 }
-function killDemon(d) {
+function killDemon(d, dir) {
   d.alive = false; d.dead = 0; G.kills++;
-  fx.burst(d.x, d.y + d.alt + d.size * 0.4, d.z, d.T.boss ? 160 : 14, [0.75, 0.8, 1], d.T.boss ? 14 : 4, d.T.boss ? 0.5 : 0.16, 1.2);
+  const cy = d.y + d.alt + d.size * 0.4, boss = d.T.boss;
+  // 어둠이 산산이 흩어지고, 그 속에 갇혀 있던 빛 알갱이가 하늘로 풀려 올라감
+  fx.darkBurst(d.x, cy, d.z, boss ? 220 : Q.high ? 60 : 30, boss ? 16 : 7 + d.size, d.size * (boss ? 0.5 : 0.42), boss ? 2.2 : 1.4, dir);
+  fx.burst(d.x, cy, d.z, boss ? 160 : 18, [0.75, 0.8, 1], boss ? 14 : 4, boss ? 0.5 : 0.16, 1.2);
+  for (let i = 0; i < (boss ? 60 : 10); i++) fx.spawn({ x: d.x + rand(-1, 1) * d.size * 0.5, y: cy, z: d.z + rand(-1, 1) * d.size * 0.5, vx: rand(-1, 1), vy: 3 + Math.random() * 5, vz: rand(-1, 1), s: 0.12, min: 1.6, life: 1.6 + Math.random(), c: [0.85, 0.9, 1], drag: 0.97, g: 0.6, delay: 0.1 + Math.random() * 0.3 });
+  fx.flash(d.x, cy + 2, d.z, [0.85, 0.88, 1], boss ? 3000 : 500, boss ? 90 : 35, boss ? 0.9 : 0.4);
   if (d.type === 'lord') { G.lordDead = true; }
+}
+// 신수마다 다른 공격 모습 (빛으로 어둠을 가르는 연출)
+const STYLE = { bear: 'claw', lion: 'claw', wolf: 'claw', dog: 'bite', hare: 'claw', lizard: 'claw', giraffe: 'horn',
+  bull: 'horn', goat: 'horn', horse: 'horn', unicorn: 'horn', whale: 'horn', pegasus: 'wing', bird: 'wing', swan: 'wing', peacock: 'wing',
+  scorpion: 'sting', serpent: 'sting', insect: 'sting', fish: 'sting',
+  hunter: 'blade', perseus: 'blade', king: 'blade', queen: 'blade', charioteer: 'blade', twins: 'blade', hero: 'blade', centaur: 'blade', maiden: 'blade', relic: 'beam' };
+const camR = new THREE.Vector3(), camU = new THREE.Vector3();
+function beastTint(b) { const w = b.body.volMat.uniforms.uWarm.value; return [0.55 + w.r * 0.45, 0.55 + w.g * 0.45, 0.55 + w.b * 0.45]; }
+function attackFx(b, t) {
+  const style = STYLE[b.con.body] || 'beam';
+  const H = b.con.size * b.body.scaleK, ts = Math.max(1.2, t.size);
+  const P = new THREE.Vector3(t.x, t.y + t.alt + t.size * 0.55, t.z);
+  const dx = t.x - b.x, dz = t.z - b.z, L = Math.hypot(dx, dz) || 1, f = new THREE.Vector3(dx / L, 0, dz / L);
+  camR.setFromMatrixColumn(camera.matrixWorld, 0); camU.setFromMatrixColumn(camera.matrixWorld, 1);
+  const col = beastTint(b), hot = col.map((v) => Math.min(1.4, v * 1.35));
+  const flashAt = (p, I, R, life, delay = 0) => fx.flash(p.x, p.y + 1.5, p.z, col, I, R, life, delay);
+  const glow = (p, k, delay) => { fx.spawn({ x: p.x, y: p.y, z: p.z, s: ts * 1.6 * k, min: 8, life: 0.3, c: hot.map((q) => q * 0.55), drag: 1, delay }); fx.spawn({ x: p.x, y: p.y, z: p.z, s: ts * 0.5 * k, min: 4, life: 0.18, c: [1.3, 1.25, 1.2], drag: 1, delay }); };
+  if (style === 'claw' || style === 'bite') {
+    // 발톱 세 줄기가 비스듬히 그어짐 (물기는 위아래로 맞물리는 두 줄)
+    const R = Math.max(ts * 1.5, H * 0.38), m = style === 'bite' ? 0 : -0.75 + (Math.random() - 0.5) * 0.5;
+    const rows = style === 'bite' ? [-1, 1] : [-1, 0, 1];
+    for (const i of rows) {
+      const mm = style === 'bite' ? (i < 0 ? Math.PI * 0.5 : -Math.PI * 0.5) : m;
+      const u = camR, v = camU, rad = new THREE.Vector3().addScaledVector(u, Math.cos(mm)).addScaledVector(v, Math.sin(mm));
+      const gap = style === 'bite' ? R * 0.2 : i * R * 0.2;
+      const c = P.clone().addScaledVector(rad, -(R - gap));
+      fx.slash({ c, u, v, R, a0: mm - 0.85, a1: mm + 0.85, s: 0.7 + H * 0.05, min: 4, life: 0.34, sweep: 0.1, col: hot, n: 44, delay: style === 'bite' ? 0 : (i + 1) * 0.025 });
+    }
+    glow(P, 1, 0.05); flashAt(P, 420 + H * 25, 30 + H, 0.3);
+  } else if (style === 'horn') {
+    // 들이받기: 부딪친 자리에서 빛의 고리가 땅을 훑고 퍼짐
+    const g = new THREE.Vector3(t.x, terrainH(t.x, t.z) + 0.3, t.z);
+    for (let i = 0; i < 46; i++) { const a = (i / 46) * 6.283; fx.spawn({ x: g.x + Math.cos(a) * 0.8, y: g.y, z: g.z + Math.sin(a) * 0.8, vx: Math.cos(a) * (14 + H * 0.8), vy: 0.4, vz: Math.sin(a) * (14 + H * 0.8), s: 0.7 + H * 0.03, min: 3.5, life: 0.5, c: hot, drag: 0.88 }); }
+    for (let i = 0; i < 26; i++) fx.spawn({ x: P.x, y: P.y, z: P.z, vx: f.x * 9 + rand(-4, 4), vy: 2 + Math.random() * 7, vz: f.z * 9 + rand(-4, 4), s: 0.45, min: 2.6, life: 0.7, c: hot, g: -9, drag: 0.94 });
+    glow(P, 1.3, 0); flashAt(P, 650 + H * 30, 38 + H, 0.35);
+  } else if (style === 'blade') {
+    // 무기를 크게 휘두름: 신수 앞쪽으로 반달 모양 빛의 궤적
+    const c = new THREE.Vector3(b.x, b.y + H * 0.5, b.z), r = new THREE.Vector3(-f.z, 0, f.x);
+    const R = Math.min(L + ts * 0.6, H * 1.1 + 4), dn = new THREE.Vector3(0, -0.35, 0);
+    const u = f.clone().add(dn).normalize(), v = r.clone().addScaledVector(new THREE.Vector3(0, 1, 0), 0.25).normalize();
+    const sgn = Math.random() < 0.5 ? 1 : -1;
+    fx.slash({ c, u, v, R, a0: -1.25 * sgn, a1: 1.25 * sgn, s: 0.9 + H * 0.06, min: 4.5, life: 0.4, sweep: 0.14, col: hot, n: 64, taper: 0.25 });
+    fx.slash({ c, u, v, R: R * 0.9, a0: -1.0 * sgn, a1: 1.0 * sgn, s: 0.5 + H * 0.03, min: 3, life: 0.3, sweep: 0.14, col: col.map((q) => q * 0.6), n: 40, delay: 0.02 });
+    glow(P, 1.2, 0.07); flashAt(P, 700 + H * 30, 42 + H, 0.35, 0.06);
+  } else if (style === 'sting') {
+    // 독침·이빨: 번개처럼 꽂히는 짧은 찌르기
+    const s0 = new THREE.Vector3(b.x, b.y + H * 0.6, b.z);
+    fx.streak({ p0: s0, p1: s0.clone().lerp(P, 0.3).add(new THREE.Vector3(0, H * 0.3, 0)), p2: s0.clone().lerp(P, 0.75), p3: P, life: 0.2, s: 0.9, min: 4, c: [0.75, 1, 0.85].map((q, i) => q * 0.5 + hot[i] * 0.5), n: 16, gap: 0.004, ease: 0 });
+    for (let i = 0; i < 18; i++) fx.spawn({ x: P.x, y: P.y, z: P.z, vx: rand(-6, 6), vy: rand(-2, 6), vz: rand(-6, 6), s: 0.35, min: 2.4, life: 0.55, c: [0.7, 1, 0.8], drag: 0.9, delay: 0.14 });
+    glow(P, 0.9, 0.15); flashAt(P, 380 + H * 20, 28 + H, 0.28, 0.12);
+  } else if (style === 'wing') {
+    // 날갯짓: 빛의 깃털 여러 개가 부채꼴로 날아가 꽂힘
+    const s0 = new THREE.Vector3(b.x, b.y + H * 0.8, b.z), r = new THREE.Vector3(-f.z, 0, f.x);
+    for (let i = -2; i <= 2; i++) {
+      const p1 = s0.clone().addScaledVector(r, i * H * 0.35).add(new THREE.Vector3(0, H * 0.4, 0));
+      fx.streak({ p0: s0, p1, p2: P.clone().addScaledVector(r, i * ts * 0.4).add(new THREE.Vector3(0, 2, 0)), p3: P.clone().addScaledVector(r, i * ts * 0.15), life: 0.36, delay: Math.abs(i) * 0.03, s: 0.8, min: 3.4, c: hot, n: 18, gap: 0.006 });
+    }
+    glow(P, 1, 0.3); flashAt(P, 500 + H * 20, 32 + H, 0.3, 0.3);
+  } else {
+    // 유물: 빛줄기가 곧게 쏘아짐
+    const s0 = new THREE.Vector3(b.x, b.y + H * 0.7, b.z);
+    fx.streak({ p0: s0, p1: s0.clone().lerp(P, 0.33), p2: s0.clone().lerp(P, 0.66), p3: P, life: 0.26, s: 1.1, min: 4, c: hot, n: 26, gap: 0.004, ease: 0 });
+    flashAt(s0, 300, 25, 0.25);
+    glow(P, 1, 0.22); flashAt(P, 520 + H * 20, 34 + H, 0.32, 0.2);
+  }
 }
 function combatUpdate(dt) {
   const living = G.beasts.filter((b) => b.alive);
@@ -552,12 +628,12 @@ function combatUpdate(dt) {
       b.yaw = Math.atan2(-dz, dx);
       if (dist <= reach + 0.5 && b.cd <= 0) {
         b.cd = c.atkInterval; b.atkT = 1;
+        attackFx(b, t);
         const dmg = (6 + b.power * 0.32) * c.atk * beastMul(b);
         if (c.ability === 'cleave') {
           for (const d of demons.list) if (d.alive && Math.hypot(d.x - b.x, d.z - b.z) < reach + 3) damageDemon(d, dmg, b);
           audio.hit(true);
         } else if (c.ability === 'aura' || c.ability === 'bolt') {
-          fx.path({ p0: new THREE.Vector3(b.x, b.y + 12, b.z), p1: new THREE.Vector3(b.x, b.y + 16, b.z), p2: new THREE.Vector3(t.x, t.y + 6, t.z), p3: new THREE.Vector3(t.x, t.y + 1, t.z), life: 0.35, s: 0.8, min: 3, c: [1, 0.9, 0.7] });
           damageDemon(t, dmg, b);
         } else { damageDemon(t, dmg * (c.body === 'twins' ? 0.6 : 1), b); if (c.body === 'twins') setTimeout(() => damageDemon(t, dmg * 0.6, b), 250); audio.hit(false); }
       }
@@ -565,6 +641,7 @@ function combatUpdate(dt) {
         b.abil = 5.5; b.atkT = 1;
         for (const d of demons.list) if (d.alive && Math.hypot(d.x - b.x, d.z - b.z) < 11) { damageDemon(d, (6 + b.power * 0.32) * 1.4, b); d.stun = 1.6; }
         for (let i = 0; i < 70; i++) { const a = (i / 70) * 6.28; fx.spawn({ x: b.x + Math.cos(a) * 2, y: b.y + 0.5, z: b.z + Math.sin(a) * 2, vx: Math.cos(a) * 16, vy: 1, vz: Math.sin(a) * 16, s: 0.4, min: 2, life: 0.7, c: [0.8, 0.85, 1] }); }
+        fx.flash(b.x, b.y + 3, b.z, [0.85, 0.9, 1], 1400, 50, 0.5);
         audio.hit(true);
       }
       if (c.ability === 'gaze' && b.abil <= 0 && dist < 30) {
@@ -575,6 +652,7 @@ function combatUpdate(dt) {
           const ex = d.x - b.x, ez = d.z - b.z, el = Math.hypot(ex, ez);
           if (el < 32 && (ex * fx0 + ez * fz0) / (el || 1) > 0.55) { d.stun = d.T.boss ? 1.0 : 2.4; damageDemon(d, (6 + b.power * 0.32) * 0.5, b); }
         }
+        fx.flash(b.x + fx0 * 15, b.y + 6, b.z + fz0 * 15, [0.7, 1, 0.8], 1200, 50, 0.6);
         fx.path({ p0: new THREE.Vector3(b.x, b.y + 14, b.z), p1: new THREE.Vector3(b.x + fx0 * 10, b.y + 12, b.z + fz0 * 10), p2: new THREE.Vector3(b.x + fx0 * 22, b.y + 6, b.z + fz0 * 22), p3: new THREE.Vector3(b.x + fx0 * 30, b.y + 2, b.z + fz0 * 30), life: 0.6, s: 1.1, min: 3, c: [0.7, 1, 0.8] });
         audio.hit(true);
       }
@@ -1023,7 +1101,7 @@ if (DEV.has('dev')) {
     }
     if (DEV.has('step')) G.fixedDt = +DEV.get('step');
     if (DEV.has('relic')) offerRelic(() => {});
-    window.__dbg = { demons, G, camera, sky, S, STARS, conById };
+    window.__dbg = { demons, G, camera, sky, S, STARS, conById, fx, attackFx, damageDemon, step };
     if (DEV.has('hidehud')) document.querySelectorAll('#hint,#label,#banner,#clock,#hud,#compass,#hill,#skip,#shards,#titleText,#title').forEach((e) => (e.style.display = 'none'));
   }, 200);
 }

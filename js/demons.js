@@ -143,7 +143,7 @@ export class DemonSystem {
     for (const d of this.list) {
       const an = this.anchorCache[d.type];
       const cy = Math.cos(d.yaw), sy = Math.sin(d.yaw);
-      const sz = d.size;
+      const sz = d.size * (d.alive ? 0.62 + 0.38 * Math.max(0, d.hp / d.maxHp) : 1); // 빛에 맞을수록 깎여 작아짐
       const grow = Math.min(1, d.spawnT * 0.8);
       const fade = d.alive ? grow : Math.max(0, 1 - d.dead);
       const flap = d.type === 'bat' ? Math.sin(t * 14 + d.seed) : 0;

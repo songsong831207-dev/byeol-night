@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 
 export class FX {
-  constructor(scene, max = 12000) {
+  constructor(scene, max = 12000, o = {}) {
     this.max = max;
     this.p = [];
     const g = new THREE.BufferGeometry();
@@ -15,13 +15,38 @@ export class FX {
       uniforms: { uPx: { value: 1 } },
       vertexShader: `attribute vec3 aColor; attribute float aSize; attribute float aMin; uniform float uPx; varying vec3 vC;
         void main(){ vC = aColor; vec4 mv = modelViewMatrix * vec4(position,1.0); gl_PointSize = clamp(uPx * 500.0 * aSize / -mv.z, aMin * uPx, 60.0 * uPx); gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: `varying vec3 vC; void main(){ vec2 q = gl_PointCoord*2.0-1.0; float r = dot(q,q); float e = exp(-r*5.0); if (e < 0.01) discard; gl_FragColor = vec4(vC * e, 1.0); }`,
+      fragmentShader: `varying vec3 vC; void main(){ vec2 q = gl_PointCoord*2.0-1.0; float r = dot(q,q); if (r > 1.0) discard; float e = (exp(-r*5.0) - 0.0067) * (1.0 - r); gl_FragColor = vec4(vC * e, 1.0); }`,
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     });
     this.points = new THREE.Points(g, this.mat);
     this.points.frustumCulled = false;
     this.points.renderOrder = 7;
     scene.add(this.points);
+    // 어둠 입자: 빛에 찢겨 흩어지는 악귀의 검은 조각 (덧셈이 아닌 보통 섞기라 실제로 어둡게 가림)
+    this.dmax = Math.round(max * 0.35);
+    this.d = [];
+    const dg = new THREE.BufferGeometry();
+    dg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.dmax * 3), 3));
+    dg.setAttribute('aA', new THREE.BufferAttribute(new Float32Array(this.dmax), 1));
+    dg.setAttribute('aSize', new THREE.BufferAttribute(new Float32Array(this.dmax), 1));
+    dg.setAttribute('aE', new THREE.BufferAttribute(new Float32Array(this.dmax), 1));
+    dg.setDrawRange(0, 0);
+    this.darkMat = new THREE.ShaderMaterial({
+      uniforms: { uPx: { value: 1 } },
+      vertexShader: `attribute float aA, aSize, aE; uniform float uPx; varying float vA, vE;
+        void main(){ vA = aA; vE = aE; vec4 mv = modelViewMatrix * vec4(position,1.0); gl_PointSize = clamp(uPx * 500.0 * aSize / -mv.z, 1.5 * uPx, 90.0 * uPx); gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: `varying float vA, vE; void main(){ vec2 q = gl_PointCoord*2.0-1.0; float r = dot(q,q); float a = exp(-r*3.2) * vA; if (a < 0.01) discard;
+        // 가장자리가 빛에 타들어 가는 붉은 잉걸
+        vec3 c = mix(vec3(0.006,0.004,0.008), vec3(0.9,0.35,0.12), vE * smoothstep(0.15, 0.9, r)); gl_FragColor = vec4(c, a); }`,
+      transparent: true, depthWrite: false,
+    });
+    this.darkPts = new THREE.Points(dg, this.darkMat);
+    this.darkPts.frustumCulled = false;
+    this.darkPts.renderOrder = 6;
+    scene.add(this.darkPts);
+    // 번쩍임 조명: 공격이 닿을 때 주변 땅·나무를 잠깐 밝힘
+    this.flashes = [];
+    for (let i = 0; i < (o.flashLights ?? 4); i++) { const l = new THREE.PointLight(0xffffff, 0, 40, 1.7); scene.add(l); this.flashes.push({ l, t: 0, life: 0, I: 0, delay: 0 }); }
     // 빛기둥: 하늘에서 땅으로 내리꽂히는 한 줄기 빛 (카메라를 향해 세운 판)
     this.pillars = [];
     const pg = new THREE.PlaneGeometry(1, 1, 1, 24); pg.translate(0, 0.5, 0);
@@ -75,6 +100,41 @@ export class FX {
       this.path({ p0: o.p0, p1: o.p1, p2: o.p2, p3: o.p3, life: o.life || 1.8, delay: (o.delay || 0) + j * (o.gap || 0.007), s: (o.s || 0.5) * (0.25 + 0.75 * fall), min: (o.min || 2.4) * (0.35 + 0.65 * fall), c: (o.c || [1, 0.9, 0.7]).map((v) => v * (0.15 + 0.85 * fall)), ease: o.ease ?? 1 });
     }
   }
+  // 어둠 조각 하나
+  dark(o) {
+    if (this.d.length >= this.dmax) return;
+    this.d.push({ x: o.x, y: o.y, z: o.z, vx: o.vx || 0, vy: o.vy || 0, vz: o.vz || 0, life: 0, max: o.life || 1, s: o.s || 0.5, grow: o.grow ?? 1.5, a: o.a ?? 0.8, e: o.e ?? 0.6, drag: o.drag ?? 0.9, g: o.g ?? 1.5, delay: o.delay || 0 });
+  }
+  // 어둠이 찢겨 사방으로 흩어짐 (dir 쪽으로 더 많이)
+  darkBurst(x, y, z, n, speed = 7, s = 0.5, life = 1.1, dir = null, delay = 0) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * 6.28, b = Math.random() * 2 - 1, r = Math.sqrt(1 - b * b), v = speed * (0.25 + Math.random());
+      let vx = Math.cos(a) * r * v, vy = b * v * 0.6 + 1.5, vz = Math.sin(a) * r * v;
+      if (dir) { vx += dir[0] * speed * 0.9; vz += dir[1] * speed * 0.9; }
+      this.dark({ x: x + (Math.random() - 0.5) * s, y, z: z + (Math.random() - 0.5) * s, vx, vy, vz, s: s * (0.5 + Math.random()), life: life * (0.6 + Math.random() * 0.8), delay });
+    }
+  }
+  // 번쩍임 조명
+  flash(x, y, z, c = [1, 0.92, 0.75], I = 600, range = 45, life = 0.35, delay = 0) {
+    if (!this.flashes.length) return;
+    const f = this.flashes.reduce((m, q) => (q.t / Math.max(q.life, 1e-3) > m.t / Math.max(m.life, 1e-3) || !q.life ? q : m), this.flashes[0]);
+    f.l.position.set(x, y, z); f.l.color.setRGB(c[0], c[1], c[2]); f.l.distance = range; f.t = 0; f.life = life; f.I = I; f.delay = delay;
+  }
+  // 빛의 베기: 중심 c에서 평면(u,v) 위 반지름 R인 호를 a0→a1로 쓸고 지나감
+  slash(o) {
+    const M = o.n || 34, T = o.sweep ?? 0.12;
+    const c = o.c, u = o.u, v = o.v, R = o.R;
+    const col = o.col || [1, 0.92, 0.75];
+    for (let j = 0; j < M; j++) {
+      const k = j / (M - 1), th = o.a0 + (o.a1 - o.a0) * k;
+      const w = Math.sin(Math.PI * Math.min(1, k * 1.15)) ** 0.7; // 가운데 굵고 양끝 가늘게
+      const rr = R * (1 + (o.taper || 0) * (k - 0.5));
+      const x = c.x + (u.x * Math.cos(th) + v.x * Math.sin(th)) * rr, y = c.y + (u.y * Math.cos(th) + v.y * Math.sin(th)) * rr, z = c.z + (u.z * Math.cos(th) + v.z * Math.sin(th)) * rr;
+      const d = (o.delay || 0) + k * T;
+      this.spawn({ x, y, z, s: (o.s || 0.35) * (0.3 + 0.7 * w), min: (o.min || 3) * (0.3 + 0.7 * w), life: o.life || 0.28, c: col, drag: 1, delay: d });
+      if (j % 2 === 0) this.spawn({ x, y, z, s: (o.s || 0.35) * 3.2 * w, min: 4, life: (o.life || 0.28) * 0.8, c: col.map((q) => q * 0.16), drag: 1, delay: d });
+    }
+  }
   // 자유 입자
   spawn(o) {
     if (this.p.length >= this.max) return;
@@ -102,6 +162,30 @@ export class FX {
       u.uA.value = Math.min(1, p.t * 12) * Math.pow(Math.max(0, 1 - f), 1.5);
       u.uT.value = p.t;
       if (f >= 1) { p.on = false; p.mesh.visible = false; }
+    }
+    for (const f of this.flashes) {
+      if (f.delay > 0) { f.delay -= dt; continue; }
+      if (!f.life) continue;
+      f.t += dt; const q = f.t / f.life;
+      f.l.intensity = q >= 1 ? 0 : f.I * Math.min(1, f.t * 30) * Math.pow(1 - q, 2);
+      if (q >= 1) f.life = 0;
+    }
+    {
+      const DP = this.darkPts.geometry.attributes.position.array, DA = this.darkPts.geometry.attributes.aA.array, DS = this.darkPts.geometry.attributes.aSize.array, DE = this.darkPts.geometry.attributes.aE.array;
+      let k = 0; const alive = [];
+      for (const p of this.d) {
+        if (p.delay > 0) { p.delay -= dt; alive.push(p); continue; }
+        p.life += dt; if (p.life >= p.max) continue; alive.push(p);
+        const f = p.life / p.max, dr = Math.pow(p.drag, dt * 60);
+        p.vx *= dr; p.vz *= dr; p.vy = p.vy * dr + p.g * dt;
+        p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+        DP[k * 3] = p.x; DP[k * 3 + 1] = p.y; DP[k * 3 + 2] = p.z;
+        DA[k] = p.a * Math.min(1, f * 10) * (1 - f) * (1 - f); DS[k] = p.s * (1 + p.grow * f); DE[k] = p.e * (1 - f);
+        k++;
+      }
+      this.d = alive;
+      const g = this.darkPts.geometry; g.setDrawRange(0, k);
+      for (const n of ['position', 'aA', 'aSize', 'aE']) g.attributes[n].needsUpdate = true;
     }
     const P = this.points.geometry.attributes.position.array, C = this.points.geometry.attributes.aColor.array;
     const S = this.points.geometry.attributes.aSize.array, M = this.points.geometry.attributes.aMin.array;
@@ -138,5 +222,5 @@ export class FX {
     g.setDrawRange(0, k);
     for (const n of ['position', 'aColor', 'aSize', 'aMin']) g.attributes[n].needsUpdate = true;
   }
-  setPx(px) { this.mat.uniforms.uPx.value = px; }
+  setPx(px) { this.mat.uniforms.uPx.value = px; this.darkMat.uniforms.uPx.value = px; }
 }
