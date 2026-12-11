@@ -893,6 +893,14 @@ export class BeastBody {
       U.uCen.value.addVectors(mn, mx).multiplyScalar(0.5);
       U.uExt.value.subVectors(mx, mn).addScalar(pad * 2);
       U.uK.value = 0.035 * this.h; U.uPad.value = pad;
+      // 가는 몸(사람·뱀·전갈 등)은 빛이 덜 쌓여 흐려 보이므로 굵기에 맞춰 빛을 더 모음
+      if (this._gainK == null && e >= 1) {
+        let acc = 0, wsum = 0;
+        for (let i = 0; i < n; i++) { const sg = segs[i], L = sg[0].distanceTo(sg[1]) + 0.02 * this.h; acc += L * (sg[2] + sg[3]) * 0.5; wsum += L; }
+        this._rr = acc / wsum / this.h;
+        this._gainK = clamp(Math.pow(0.075 / Math.max(this._rr, 0.015), 0.75), 1, 2.3);
+        U.uGain.value *= Math.sqrt(this._gainK); U.uSat.value *= this._gainK;
+      }
     }
     const SP = this.starPts.geometry.attributes.position.array;
     this.inner.forEach((s, i) => {

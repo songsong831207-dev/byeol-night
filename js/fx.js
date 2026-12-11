@@ -132,7 +132,7 @@ export class FX {
       const x = c.x + (u.x * Math.cos(th) + v.x * Math.sin(th)) * rr, y = c.y + (u.y * Math.cos(th) + v.y * Math.sin(th)) * rr, z = c.z + (u.z * Math.cos(th) + v.z * Math.sin(th)) * rr;
       const d = (o.delay || 0) + k * T;
       this.spawn({ x, y, z, s: (o.s || 0.35) * (0.3 + 0.7 * w), min: (o.min || 3) * (0.3 + 0.7 * w), life: o.life || 0.28, c: col, drag: 1, delay: d });
-      if (j % 2 === 0) this.spawn({ x, y, z, s: (o.s || 0.35) * 3.2 * w, min: 4, life: (o.life || 0.28) * 0.8, c: col.map((q) => q * 0.16), drag: 1, delay: d });
+      this.spawn({ x, y, z, s: (o.s || 0.35) * 2.6 * w, min: 4, life: (o.life || 0.28) * 0.8, c: col.map((q) => q * 0.16), drag: 1, delay: d });
     }
   }
   // 자유 입자
