@@ -81,6 +81,7 @@ export class DemonSystem {
           vec2 q = gl_PointCoord * 2.0 - 1.0; float r = length(q);
           float sm = n(q * 2.5 + vS * 40.0 + uTime * 0.4) * 0.6 + n(q * 5.0 - uTime * 0.7) * 0.4;
           float a = exp(-r * r * (2.2 + 2.0 * sm)) * (0.45 + 0.9 * sm * sm) * vA * 1.25; // 테두리 없는 부드러운 연기 덩이
+          a *= smoothstep(1.0, 0.75, r); // 점 상자 모서리까지 번지지 않게
           if (a < 0.01) discard;
           // 가장자리 연기엔 꺼져 가는 불씨 같은 검붉은 기운: 어두운 땅 위에서도 형체가 읽히게
           float em = vE * sm * sm;

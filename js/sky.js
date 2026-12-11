@@ -70,7 +70,8 @@ function makeStarMaterial(boost = 1) {
         vec3 col = white * core * min(I * 1.6 + 0.12, 2.6) * tw
                  + vColor * 1.15 * moff * I * 0.55 * (0.85 + 0.15 * tw)
                  + vColor * (scat + sp);
-        float fade = 1.0 - r * r; col *= fade * fade;   // 점 상자 가장자리에서 0으로
+        if (r > 1.0) discard;
+        float fade = 1.0 - r * r; col *= fade * fade;   // 점 상자 가장자리에서 0으로 (모서리는 버려서 네모 번짐이 안 생기게)
         if (max(col.r, max(col.g, col.b)) < 0.002) discard;
         gl_FragColor = vec4(col, 1.0);
       }`,
