@@ -314,7 +314,7 @@ export class Sky {
           vec2 dir = (aEnd > 0.5 ? s0 - s1 : s1 - s0); float L = length(dir);   // 항상 시작→끝 방향 (띠가 꼬이지 않게)
           dir = L > 0.001 ? dir / L : vec2(1.0, 0.0);
           vec2 nrm = vec2(-dir.y, dir.x);
-          float w = 2.6 * uPx;                                  // 띠 반폭 (픽셀)
+          float w = 5.5 * uPx;                                  // 띠 반폭 (픽셀): 가는 빛줄기 + 둘레 번짐
           vec2 sp = s0 + nrm * aSide * w;
           vLen = L; vT = aEnd; vS = aSide;
           gl_Position = vec4(sp / (uRes * 0.5) * c0.w, c0.z, c0.w);
@@ -326,14 +326,17 @@ export class Sky {
           if (vF <= 0.0) discard;
           // 가로 단면: 가는 심 + 옅은 번짐
           float x = abs(vS);
-          float prof = exp(-x * x * 9.0) * 0.75 + exp(-x * x * 2.2) * 0.25;
+          float prof = exp(-x * x * 55.0) * 0.95 + exp(-x * x * 7.0) * 0.22 + exp(-x * x * 2.0) * 0.06; // 실처럼 가는 빛의 심 + 은은한 번짐
+          prof *= smoothstep(1.0, 0.75, x);
           // 별 근처는 비워 둠 (화면에서 약 9픽셀), 끝으로 갈수록 서서히 나타남
           float px = vT * vLen, rem = (1.0 - vT) * vLen;
-          float gap = 9.0 * uPx;
+          float gap = 6.0 * uPx;
           float ends = smoothstep(gap, gap + 5.0 * uPx, px) * smoothstep(gap, gap + 5.0 * uPx, rem);
           // 아주 느리게 흐르는 빛
-          float flow = 0.82 + 0.18 * sin(vT * 6.2832 * 1.5 - uTime * 1.6);
-          gl_FragColor = vec4(uColor * uAlpha * prof * ends * flow * 0.85, 1.0);
+          float flow = 0.78 + 0.22 * sin(vT * 6.2832 * 1.5 - uTime * 1.6);
+          // 선을 따라 흘러가는 작은 빛 알갱이 (별과 별 사이로 빛이 오가는 느낌)
+          float bead = pow(0.5 + 0.5 * sin(px / (11.0 * uPx) - uTime * 2.4), 24.0) * exp(-x * x * 18.0) * 1.4;
+          gl_FragColor = vec4(uColor * uAlpha * (prof * flow + bead) * ends * 0.9, 1.0);
         }`,
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
     });
