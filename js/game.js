@@ -41,7 +41,7 @@ const audio = new Audio();
 
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.65, 0.42, 0.42);
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.55, 0.42, 0.55);
 composer.addPass(bloom);
 // 아주 센 빛(번쩍임 한가운데 등)이 번짐 단계로 그대로 들어가면 번짐 거르개의 끝이 잘려 네모난 빛덩이가 생김 → 들어가는 밝기에 상한
 bloom.materialHighPassFilter.fragmentShader = bloom.materialHighPassFilter.fragmentShader.replace(

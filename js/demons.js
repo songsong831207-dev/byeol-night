@@ -173,7 +173,7 @@ export class DemonSystem {
         P[k * 3] = d.x + wx * cy + wz * sy;
         P[k * 3 + 1] = d.y + d.alt + wy;
         P[k * 3 + 2] = d.z - wx * sy + wz * cy;
-        A[k] = fade * (1 - life * life) * (a.edge ? 0.6 : 0.95) * (d.hitFlash > 0 ? 0.6 : 1);
+        A[k] = fade * (1 - life * life) * (a.edge ? 0.6 : 0.95) * (d.hitFlash > 0 ? 0.9 : 1);
         // 맞은 자리는 연기 몸 전체가 아니라 조각조각 타들어 감: 잉걸 몇 점이 깜박이며 옮겨 다님
         const burn = d.hitFlash > 0 ? ((a.seed * 13.7 + Math.floor(t * 9) * 0.618) % 1 < (a.edge ? 0.8 : 0.4) ? 1 : 0.1) : 0;
         E[k] = d.alive ? (a.edge ? 0.55 : 0.12) + d.hitFlash * 10 * burn : 0;
@@ -196,7 +196,7 @@ export class DemonSystem {
         P[k * 3] = d.x + wx * cy + wz * sy + drift * 0.8;
         P[k * 3 + 1] = d.y + d.alt + wy;
         P[k * 3 + 2] = d.z - wx * sy + wz * cy + drift * 0.35;
-        A[k] = fade * Math.sin(Math.PI * life) * (0.16 + 0.12 * (1 - sd)) * (d.hitFlash > 0 ? 0.6 : 1);
+        A[k] = fade * Math.sin(Math.PI * life) * (0.16 + 0.12 * (1 - sd)) * (d.hitFlash > 0 ? 0.9 : 1);
         E[k] = d.alive ? 0.22 * (1 - life) : 0;
         Lt[k] = lit * 0.8;
         S[k] = sz * (0.08 + 0.2 * life + sd * 0.05) * (d.type === 'bat' ? 0.7 : 1);
