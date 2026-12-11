@@ -176,7 +176,8 @@ export class Sky {
           vec3 dawnC = mix(vec3(0.05, 0.1, 0.22), vec3(0.95, 0.42, 0.18), hb * pow(e, 3.0));
           dawnC += vec3(1.0, 0.72, 0.38) * pow(e, 40.0) * hb * 1.6;
           c = mix(c, dawnC + vec3(0.05, 0.11, 0.24) * pow(hp, 0.6), uDawn * (0.35 + 0.65 * hb));
-          c += vec3(0.12, 0.13, 0.19) * uFlash * (0.6 + 0.4 * hp);
+          // 번쩍임: 하늘 전체가 회색으로 뜨지 않게, 지평선 쪽이 잠깐 푸르게 밝아졌다 금방 가라앉음
+          c += vec3(0.03, 0.045, 0.085) * uFlash * (0.35 + 0.65 * hb);
           c *= 1.0 - uDark * 0.65;
           if (h < 0.0) c *= 0.6;
           c += (h3(vec3(gl_FragCoord.xy, uTime)) - 0.5) / 255.0;

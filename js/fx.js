@@ -74,7 +74,7 @@ export class FX {
             float flick = 0.85 + 0.15 * sin(y * 40.0 - uT * 30.0);
             float fade = smoothstep(0.0, 0.08, y) * (0.35 + 0.65 * smoothstep(1.0, 0.0, y));
             float glowBase = exp(-y * 28.0) * 0.6;
-            vec3 c = uC * (core * flick * fade + glowBase * exp(-x * 3.0)) * head * uA;
+            vec3 c = uC * (core * flick * fade + glowBase * exp(-x * 3.0)) * head * uA * smoothstep(1.0, 0.6, x); // 판 가장자리 전에 0이 되어 네모난 빛기둥 테두리가 안 보임
             gl_FragColor = vec4(c, 1.0);
           }`,
         transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,

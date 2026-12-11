@@ -215,7 +215,7 @@ function summon(c, viaStroke = true) {
   fx.burst(land.x, land.y, land.z, 40 + Math.min(60, light * 0.2), [1, 0.9, 0.72], 9, 0.18, 0.9, 2.1);
   b.landAt = 2.6;
   audio.chord(light);
-  if (light >= 200) G.flash = 1.6;
+  if (light >= 200) G.flashIn = 2.1; // 큰 소환은 빛기둥이 땅에 닿는 순간 하늘이 잠깐 번쩍임
   hideHint();
   if (!G.firstSummon) { G.firstSummon = true; startWaves(); setTimeout(() => showHint('어두운 별이 많으면 오른쪽 아래 은하수 흔들기로 다시 굴려 보세요', 5), 9000); }
   return true;
@@ -986,7 +986,8 @@ function step(rawDt, doRender) {
   // 삼각 결계 표시
   drawOverlay(dt);
   // 하늘
-  G.flash = Math.max(0, G.flash - dt * 1.2);
+  if (G.flashIn > 0) { G.flashIn -= dt; if (G.flashIn <= 0) G.flash = 1.6; }
+  G.flash = Math.max(0, G.flash - dt * 1.6);
   sky.flash = Math.max(G.flash * 0.9, sky.flash - dt * 0.8);
   if (G.state === 'play') {
     // 밤새 하늘이 빠르게 돌고(16시간 분), 밤이 깊을수록 하늘이 남쪽으로 기울어 남반구 별자리까지 88개가 모두 떠오름 (게임 설정)
