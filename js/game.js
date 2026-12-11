@@ -69,7 +69,9 @@ const view = { yaw: 0, pitch: -0.12, fov: 62, tYaw: null };
 const DEFAULT_PITCH = 0.16;
 function applyView() {
   view.pitch = clamp(view.pitch, -0.35, 1.45);
-  camera.rotation.set(view.pitch, view.yaw, 0);
+  // 화면 흔들림: 큰 타격·착지 때 시점이 잠깐 떨림
+  const q = G.quake > 0 ? G.quake * G.quake * 0.028 : 0;
+  camera.rotation.set(view.pitch + q * (Math.sin(T * 61) * 0.6 + Math.sin(T * 37.3) * 0.4), view.yaw + q * (Math.sin(T * 53.7 + 1) * 0.6 + Math.sin(T * 29.1) * 0.4), q * 0.5 * Math.sin(T * 44.9 + 2));
   camera.fov = view.fov; camera.updateProjectionMatrix();
 }
 
@@ -161,6 +163,17 @@ function conInfo(c) {
 }
 
 // ---------- 소환
+// ---------- 연출 도우미: 늦게 실행, 화면 흔들림, 멈칫(타격 정지), 넉백
+function later(t, fn) { (G.timers ||= []).push({ t, fn }); }
+function quake(a) { G.quake = Math.min(1.2, Math.max(G.quake || 0, a)); }
+function hitStop(t) { if ((G.hsCool || 0) <= 0) { G.hitStop = Math.max(G.hitStop || 0, t); G.hsCool = t + 0.25; } }
+// 악귀를 뒤로 밀쳐 냄 (sp: 밀리는 빠르기, up: 위로 튀는 빠르기)
+function knock(d, dx, dz, sp, up = 0) {
+  if (!d.alive || d.type === 'bat') return;
+  const k = d.T.boss ? 0.08 : d.type === 'wraith' ? 0.45 : 1;
+  d.kbx = (d.kbx || 0) * 0.3 + dx * sp * k; d.kbz = (d.kbz || 0) * 0.3 + dz * sp * k;
+  if (up && !d.T.boss) d.vy = Math.max(d.vy || 0, up * k);
+}
 function summon(c, viaStroke = true) {
   const info = conInfo(c);
   if (!info.ok) return false;
@@ -202,24 +215,97 @@ function summon(c, viaStroke = true) {
   b.yaw = Math.atan2(lz, lx); // 바깥(전장)을 바라봄
   c.active = b;
   G.beasts.push(b);
-  // 연출: 선이 금빛으로 감기고 → 별빛이 실처럼 모여 → 땅으로 흘러내림
+  // 연출 (강림): 별자리 별들이 하나씩 반짝 → 별빛과 둘레 하늘의 빛이 별자리 한가운데로 모여 빛 덩어리가 됨
+  //   → 그 빛이 땅으로 내리꽂히고 → 땅에 빛의 고리가 그려진 자리에 착지, 충격파·솟는 빛·화면 흔들림
   c.reveal = viaStroke ? 1 : 0; c.lineObj.material.uniforms.uReveal.value = c.reveal; // 직접 이은 별자리는 선이 이미 다 있음
   const cp = camera.position.clone().addScaledVector(cen, 2600); // 하늘에서 별자리의 한가운데
   const land = new THREE.Vector3(lx, terrainH(lx, lz) + 2, lz);
-  // 별마다 한 줄기 빛이 별자리 한가운데로 모이고 → 그 자리에서 빛기둥이 땅으로 내리꽂힘
   const warm = light > 200 ? [1, 0.92, 0.78] : [1, 0.87, 0.64];
+  const big = clamp(light / 260, 0.6, 1.6);
+  camera.updateMatrixWorld();
+  const cR = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0), cU = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+  // 1) 별마다 반짝반짝: 십자 빛살이 두세 번 번쩍이고, 그 별에서 빛줄기가 출발
   c.stars.forEach((id, i) => {
     const sp = camera.position.clone().addScaledVector(starWorld(id).sub(camera.position).normalize(), 2600);
-    const L = lightOf(S[id].grade);
-    fx.streak({ p0: sp, p1: sp.clone().lerp(cp, 0.45), p2: sp.clone().lerp(cp, 0.85), p3: cp, life: 1.05, delay: 0.35 + i * 0.04, s: 0.5 + L * 0.004, min: 2.2 + Math.min(2.2, L * 0.025), c: warm, n: 30, gap: 0.006 });
+    const L = lightOf(S[id].grade), k = 0.6 + Math.min(1, L / 60), sc = S[id].color || [1, 0.95, 0.85];
+    const tw = sc.map((q) => 0.55 + q * 0.5);
+    const d0 = i * 0.07;
+    for (let p = 0; p < 3; p++) {
+      const d = d0 + p * 0.2, f = p === 1 ? 1.25 : 0.85;
+      fx.spawn({ x: sp.x, y: sp.y, z: sp.z, s: 22 * k * f, min: 7 * k * f, life: 0.22, c: tw.map((q) => q * 1.2), drag: 1, delay: d });
+      fx.spawn({ x: sp.x, y: sp.y, z: sp.z, s: 60 * k * f, min: 16 * k * f, life: 0.3, c: tw.map((q) => q * 0.28), drag: 1, delay: d });
+      for (let j = 1; j <= 7; j++) {
+        const off = j * 26 * k * f, w = 1 - j / 8;
+        for (const [ax, sg] of [[cR, 1], [cR, -1], [cU, 1], [cU, -1]]) {
+          const q = sp.clone().addScaledVector(ax, off * sg);
+          fx.spawn({ x: q.x, y: q.y, z: q.z, s: 6 * k * w, min: 2.6 * w + 0.6, life: 0.2, c: tw.map((v) => v * (0.4 + 0.6 * w)), drag: 1, delay: d + j * 0.004 });
+        }
+      }
+    }
+    fx.streak({ p0: sp, p1: sp.clone().lerp(cp, 0.45), p2: sp.clone().lerp(cp, 0.85), p3: cp, life: 0.95, delay: 0.5 + i * 0.05, s: 1.4 + L * 0.008, min: 3.6 + Math.min(2.5, L * 0.03), c: warm, n: 40, gap: 0.012 });
   });
-  // 모인 빛이 별자리 한가운데서 한 번 부풀고
-  fx.spawn({ x: cp.x, y: cp.y, z: cp.z, s: 70, min: 18, life: 0.9, c: warm.map((q) => q * 0.8), drag: 1, delay: 1.3 });
-  fx.spawn({ x: cp.x, y: cp.y, z: cp.z, s: 24, min: 7, life: 0.7, c: [1.3, 1.25, 1.2], drag: 1, delay: 1.35 });
-  // 그 자리에서 땅까지 빛기둥 (머리가 하늘에서 땅으로 내려옴)
+  // 2) 별자리 둘레 하늘에서도 빛 가닥이 소용돌이치며 모여듦
+  const nS = Q.high ? 16 : 9, spin = Math.random() < 0.5 ? 1 : -1;
+  for (let i = 0; i < nS; i++) {
+    const a = (i / nS) * 6.283 + Math.random() * 0.3, r = 900 + Math.random() * 500;
+    const dir = cR.clone().multiplyScalar(Math.cos(a)).addScaledVector(cU, Math.sin(a));
+    const tan = cR.clone().multiplyScalar(-Math.sin(a)).addScaledVector(cU, Math.cos(a)).multiplyScalar(spin);
+    const p0 = cp.clone().addScaledVector(dir, r);
+    fx.streak({ p0, p1: p0.clone().addScaledVector(tan, r * 0.6).addScaledVector(dir, -r * 0.3), p2: cp.clone().addScaledVector(tan, r * 0.35).addScaledVector(dir, r * 0.15), p3: cp, life: 0.85, delay: 0.45 + Math.random() * 0.35, s: 0.9, min: 2.4, c: warm.map((q) => q * 0.6), n: 34, gap: 0.014 });
+  }
+  // 3) 모인 빛이 한가운데서 맥박치듯 부풀며 빛 덩어리가 됨
+  for (let p = 0; p < 4; p++) {
+    const d = 1.05 + p * 0.1, g = 0.6 + p * 0.25;
+    fx.spawn({ x: cp.x, y: cp.y, z: cp.z, s: 70 * g * big, min: 34 * g, life: 0.35, c: warm.map((q) => q * 0.6), drag: 1, delay: d });
+  }
+  fx.spawn({ x: cp.x, y: cp.y, z: cp.z, s: 110 * big, min: 80, life: 0.7, c: warm.map((q) => q * 0.7), drag: 1, delay: 1.4 });
+  fx.spawn({ x: cp.x, y: cp.y, z: cp.z, s: 34 * big, min: 24, life: 0.65, c: [1.4, 1.35, 1.25], drag: 1, delay: 1.4 });
+  // 4) 그 자리에서 땅까지 빛기둥 (머리가 하늘에서 땅으로 내려옴, 땅에 닿는 때 2.05초)
   const up = cp.clone().sub(land), upL = up.length();
-  fx.pillar(land.x, land.y - 2, land.z, { delay: 1.45, life: 2.2, h: upL, dir: up.normalize(), w: light > 200 ? 9 : 6, wt: 14, c: warm, fall: 0.6 });
-  fx.burst(land.x, land.y, land.z, 40 + Math.min(60, light * 0.2), [1, 0.9, 0.72], 9, 0.18, 0.9, 2.05);
+  fx.pillar(land.x, land.y - 2, land.z, { delay: 1.45, life: 2.6, h: upL, dir: up.normalize(), w: (light > 200 ? 11 : 7) * Math.min(1.3, big), wt: 16, c: warm, fall: 0.6 });
+  fx.pillar(land.x, land.y - 2, land.z, { delay: 1.5, life: 2.0, h: upL, dir: up, w: (light > 200 ? 34 : 22) * Math.min(1.3, big), wt: 30, c: warm.map((q) => q * 0.22), fall: 0.55 });
+  // 5) 닿기 직전 땅에 빛의 고리(마법진)가 빙 둘러 그려짐
+  const RR = 9 + 5 * big, ringN = Q.high ? 90 : 56;
+  for (const [rk, nk] of [[1, 1], [0.72, 0.7], [1.22, 0.55]]) {
+    const n = Math.round(ringN * nk), r = RR * rk;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * 6.283, x = land.x + Math.cos(a) * r, z = land.z + Math.sin(a) * r;
+      fx.spawn({ x, y: terrainH(x, z) + 1.3, z, s: 0.9, min: 2.8, life: 1.7, c: warm.map((q) => q * (rk === 1 ? 0.9 : 0.55)), drag: 1, delay: 1.55 + (i / n) * 0.35, fade: 1 });
+    }
+  }
+  for (let i = 0; i < 8; i++) { // 고리 안 여덟 갈래 빛살
+    const a = (i / 8) * 6.283 + 0.2;
+    for (let j = 2; j < 10; j++) { const r = RR * 0.72 * (j / 10), x = land.x + Math.cos(a) * r, z = land.z + Math.sin(a) * r; fx.spawn({ x, y: terrainH(x, z) + 1.3, z, s: 0.7, min: 2.2, life: 1.4, c: warm.map((q) => q * 0.5), drag: 1, delay: 1.75 + j * 0.012 }); }
+  }
+  // 6) 착지: 하얀 번쩍임 → 땅을 훑는 빛의 충격파 두 겹 → 솟구치는 빛 알갱이 → 오래 남는 땅의 빛
+  const T0 = 2.05;
+  fx.spawn({ x: land.x, y: land.y + 1, z: land.z, s: 30 * big + 20, min: 50, life: 0.35, c: [1.4, 1.35, 1.3], drag: 1, delay: T0 });
+  fx.spawn({ x: land.x, y: land.y + 3, z: land.z, s: 90 * big + 40, min: 110, life: 0.7, c: warm.map((q) => q * 0.45), drag: 1, delay: T0 });
+  // 땅에서 터져 오르는 넓은 빛 (짧고 굵은 빛기둥)
+  fx.pillar(land.x, land.y - 2, land.z, { delay: T0, life: 0.7, h: 70, w: 26 + 10 * big, wt: 1.4, c: warm.map((q) => q * 0.6), fall: 0.05, soft: 1 });
+  const shockN = Q.high ? 130 : 70;
+  for (const [sp, sz, cc, dl] of [[48 + 16 * big, 2.0, 1, 0], [30 + 8 * big, 1.4, 0.6, 0.1]]) {
+    for (let i = 0; i < shockN; i++) {
+      const a = (i / shockN) * 6.283 + Math.random() * 0.05;
+      fx.spawn({ x: land.x + Math.cos(a) * 1.5, y: land.y - 0.3, z: land.z + Math.sin(a) * 1.5, vx: Math.cos(a) * sp, vy: 0.8, vz: Math.sin(a) * sp, s: sz, min: 3.8, life: 0.95, c: warm.map((q) => q * cc), drag: 0.955, delay: T0 + dl });
+    }
+  }
+  for (let i = 0; i < (Q.high ? 50 : 26); i++) { // 분수처럼 높이 튀어 오르는 빛
+    const a = Math.random() * 6.283, h = rand(0.3, 1);
+    fx.spawn({ x: land.x, y: land.y, z: land.z, vx: Math.cos(a) * rand(4, 14), vy: 22 + 40 * h, vz: Math.sin(a) * rand(4, 14), s: rand(0.4, 0.8), min: 2.8, life: rand(0.9, 1.4), c: warm, drag: 0.96, g: -26, delay: T0 });
+  }
+  for (let i = 0; i < (Q.high ? 90 : 45); i++) { // 빛기둥을 따라 하늘로 솟는 알갱이
+    const a = Math.random() * 6.283, r = Math.random() * RR * 0.8;
+    fx.spawn({ x: land.x + Math.cos(a) * r, y: land.y, z: land.z + Math.sin(a) * r, vx: Math.cos(a) * 1.5, vy: rand(5, 26), vz: Math.sin(a) * 1.5, s: rand(0.18, 0.42), min: 1.8, life: rand(1.2, 2.4), c: warm, drag: 0.985, g: 1.2, delay: T0 + Math.random() * 0.6 });
+  }
+  fx.burst(land.x, land.y, land.z, 50 + Math.min(70, light * 0.25), [1, 0.9, 0.72], 12, 0.22, 1.0, T0);
+  fx.spawn({ x: land.x, y: land.y, z: land.z, s: 26 * big, min: 20, life: 2.6, c: warm.map((q) => q * 0.22), drag: 1, delay: T0 + 0.1 }); // 땅에 남는 빛
+  fx.flash(land.x, land.y + 5, land.z, warm, 2200 + light * 8, 90, 0.8, T0);
+  later(T0, () => {
+    quake(0.45 + 0.35 * Math.min(1, light / 300));
+    // 착지 충격파가 둘레 악귀를 날려 보냄
+    for (const d of demons.list) if (d.alive) { const dd = Math.hypot(d.x - lx, d.z - lz); if (dd < 18 + 4 * big) { knock(d, (d.x - lx) / (dd || 1), (d.z - lz) / (dd || 1), 26, 9); damageDemon(d, 10 + power * 0.2, b); } }
+  });
   b.landAt = 2.6;
   audio.chord(light);
   if (light >= 200) G.flashIn = 2.05; // 큰 소환은 빛기둥이 땅에 닿는 순간 하늘이 잠깐 번쩍임
@@ -578,21 +664,58 @@ function damageDemon(d, dmg, b) {
   let dir = null;
   if (b) { const dx = d.x - b.x, dz = d.z - b.z, L = Math.hypot(dx, dz) || 1; dir = [dx / L, dz / L]; }
   const n = Math.round(clamp(6 + dmg * 0.5, 8, Q.high ? 34 : 16));
-  fx.darkBurst(d.x, cy, d.z, n, 5 + d.size * 1.5, d.size * 0.6, 1.2, dir);
+  fx.darkBurst(d.x, cy, d.z, n, 5 + d.size * 1.5, d.size * 0.6, 1.2, dir, 0, 0.2);
   fx.burst(d.x, cy, d.z, Math.round(n * 0.7), [1, 0.62, 0.32], 7, 0.3, 0.6);
-  if (d.hp <= 0) killDemon(d, dir);
+  // 맞으면 뒤로 밀려나고, 치명타는 공중에 뜸 (치명타·큰 놈에게 들어간 한 방은 화면이 멈칫)
+  if (dir) knock(d, dir[0], dir[1], (crit ? 16 : 8) + (b && b.bigHit ? 14 : 0), crit || (b && b.bigHit) ? 9 : 0);
+  if (crit) {
+    fx.burst(d.x, cy, d.z, 18, [1.2, 1.1, 0.95], 14, 0.4, 0.45);
+    fx.spawn({ x: d.x, y: cy, z: d.z, s: d.size * 1.6, min: 14, life: 0.2, c: [1.3, 1.25, 1.15], drag: 1 });
+    hitStop(0.05); quake(0.22);
+  } else if (d.T.boss || d.type === 'wraith') quake(0.12);
+  if (d.hp <= 0) { killDemon(d, dir); if (d.T.boss || d.type === 'wraith') { hitStop(0.12); quake(d.T.boss ? 0.9 : 0.4); } }
 }
-// 악귀가 덮칠 때: 몸의 연기가 앞으로 쏠리며 신수 빛을 갉아먹는 검은 혀가 뻗음
+// 악귀가 덮칠 때: 몸의 연기가 앞으로 쏠리며 검은 혀가 뻗고, 신수 몸 위에 불길한 핏빛 할퀸 자국이 그어짐
+// (붉은빛은 너무 밝지 않게, 검붉은 쪽으로)
+const RED = [0.62, 0.03, 0.03], RED_HOT = [0.85, 0.1, 0.05];
 function darkLunge(d, tgt) {
   const dx = tgt.x - d.x, dz = tgt.z - d.z, L = Math.hypot(dx, dz) || 1, dir = [dx / L, dz / L];
   const H = tgt.con.size * tgt.body.scaleK, y0 = d.y + d.alt + d.size * 0.5, hx = tgt.x - dir[0] * H * 0.15, hz = tgt.z - dir[1] * H * 0.15, hy = tgt.y + H * 0.35;
   const big = d.T.boss ? 2.4 : d.type === 'wraith' ? 1.5 : 1;
-  for (let i = 0; i < (Q.high ? 26 : 12) * big; i++) {
+  for (let i = 0; i < (Q.high ? 20 : 10) * big; i++) {
     const k = Math.random(), x = d.x + (hx - d.x) * k, z = d.z + (hz - d.z) * k, y = y0 + (hy - y0) * k + Math.sin(k * Math.PI) * d.size * 0.4;
-    fx.dark({ x, y, z, vx: dir[0] * rand(3, 8), vy: rand(0.2, 1.6), vz: dir[1] * rand(3, 8), s: d.size * rand(0.25, 0.55) * (1 - k * 0.5), life: rand(0.5, 0.9), e: Math.random() < 0.15 ? 0.9 : 0, delay: k * 0.08 });
+    fx.dark({ x, y, z, vx: dir[0] * rand(3, 8), vy: rand(0.2, 1.6), vz: dir[1] * rand(3, 8), s: d.size * rand(0.25, 0.55) * (1 - k * 0.5), life: rand(0.5, 0.9), e: Math.random() < 0.12 ? 0.9 : 0, delay: k * 0.08 });
   }
-  fx.darkBurst(hx, hy, hz, Math.round((Q.high ? 16 : 8) * big), 3 + d.size, d.size * 0.35, 0.8, dir, 0.08, 0.25);
+  const P = new THREE.Vector3(hx, hy, hz), M = new THREE.Vector3(d.x, y0, d.z);
+  // 악귀 입에서 신수까지 핏빛 줄기
+  fx.streak({ p0: M, p1: M.clone().lerp(P, 0.35).add(new THREE.Vector3(0, d.size * 0.5, 0)), p2: M.clone().lerp(P, 0.75), p3: P, life: 0.26, s: 0.8 + d.size * 0.08, min: 3.2, c: RED_HOT.map((q) => q * 0.8), n: 18, gap: 0.005, ease: 0 });
+  // 할퀸 자국: 기는 그림자는 세 줄, 늑대는 위아래로 무는 두 줄, 망령·거인은 크게 내리긋는 반달
+  const R = clamp(H * 0.32, 2.5, 9) * (d.T.boss ? 1.8 : d.type === 'wraith' ? 1.3 : 1), sw = (0.7 + H * 0.05) * (d.T.boss ? 1.6 : 1);
+  const u = camR, v = camU;
+  if (d.type === 'wolf') {
+    for (const sg of [-1, 1]) { const mm = sg * Math.PI * 0.5, rad = new THREE.Vector3().addScaledVector(u, Math.cos(mm)).addScaledVector(v, Math.sin(mm)); fx.redSlash({ c: P.clone().addScaledVector(rad, -R * 0.85), u, v, R, a0: mm - 0.9, a1: mm + 0.9, s: sw, life: 0.42, sweep: 0.08, n: 40, delay: 0.04 }); }
+  } else if (d.type === 'crawler') {
+    const m = 0.8 + rand(-0.25, 0.25), rad = new THREE.Vector3().addScaledVector(u, Math.cos(m)).addScaledVector(v, Math.sin(m));
+    for (const i of [-1, 0, 1]) fx.redSlash({ c: P.clone().addScaledVector(rad, -(R - i * R * 0.22)), u, v, R, a0: m - 0.9, a1: m + 0.9, s: sw, life: 0.42, sweep: 0.08, n: 36, delay: 0.03 + (i + 1) * 0.02 });
+  } else {
+    const side = Math.random() < 0.5 ? 1 : -1, uu = u.clone().multiplyScalar(side);
+    fx.redSlash({ c: P.clone().add(new THREE.Vector3(0, R * 0.2, 0)), u: uu, v, R: R * 1.2, a0: 2.2, a1: -0.8, s: sw * 1.5, life: 0.5, sweep: 0.13, n: 90 });
+    fx.redSlash({ c: P.clone().add(new THREE.Vector3(0, R * 0.2, 0)), u: uu, v, R: R * 1.05, a0: 2.0, a1: -0.6, s: sw * 0.8, life: 0.4, sweep: 0.13, n: 70, delay: 0.03, a: 0.6 });
+  }
+  // 맞은 자리에서 검붉은 불티가 튀고, 둘레가 붉게 물듦
+  for (let i = 0; i < (Q.high ? 18 : 10) * big; i++) fx.spawn({ x: P.x, y: P.y, z: P.z, vx: dir[0] * rand(2, 8) + rand(-5, 5), vy: rand(1, 8), vz: dir[1] * rand(2, 8) + rand(-5, 5), s: rand(0.18, 0.35) * Math.sqrt(big), min: 1.8, life: rand(0.35, 0.6), c: RED_HOT, g: -9, drag: 0.9, delay: 0.05 });
+  fx.spawn({ x: P.x, y: P.y, z: P.z, s: d.size * 1.3 * big, min: 10, life: 0.3, c: RED.map((q) => q * 0.55), drag: 1, delay: 0.04 });
+  for (let i = 0; i < (Q.high ? 10 : 5) * big; i++) fx.dark({ x: P.x, y: P.y, z: P.z, vx: dir[0] * rand(2, 7) + rand(-4, 4), vy: rand(1, 6), vz: dir[1] * rand(2, 7) + rand(-4, 4), s: rand(0.25, 0.5) * Math.sqrt(big), life: rand(0.4, 0.7), a: 0.85, e: 0, r: 1, grow: 0.5, drag: 0.9, g: -6, delay: 0.05 });
+  fx.flash(P.x, P.y + 1, P.z, [1, 0.07, 0.03], 240 * big, 20 + d.size * 2, 0.32, 0.04);
+  fx.darkBurst(hx, hy, hz, Math.round((Q.high ? 12 : 6) * big), 3 + d.size, d.size * 0.35, 0.8, dir, 0.08, 0.4);
   fx.burst(hx, hy, hz, 8, beastTint(tgt), 4, 0.16, 0.5, 0.06); // 갉아먹힌 빛 부스러기
+  if (d.T.boss) {
+    // 거인·군주: 내려찍은 자리에서 검붉은 충격파가 땅을 훑음
+    const gx = hx, gz = hz, gy = terrainH(gx, gz) + 0.6, n = Q.high ? 80 : 40;
+    for (let i = 0; i < n; i++) { const a = (i / n) * 6.283; fx.spawn({ x: gx, y: gy, z: gz, vx: Math.cos(a) * 24, vy: 0.5, vz: Math.sin(a) * 24, s: 1.2, min: 3, life: 0.6, c: RED, drag: 0.9 }); }
+    fx.darkBurst(gx, gy, gz, Q.high ? 40 : 20, 12, 1.4, 1.2, null, 0, 0.5, 4);
+    quake(0.55);
+  } else if (d.type === 'wraith') quake(0.14);
 }
 function killDemon(d, dir) {
   d.alive = false; d.dead = 0; G.kills++;
@@ -618,6 +741,27 @@ const STYLE = { bear: 'claw', lion: 'claw', wolf: 'claw', dog: 'bite', hare: 'cl
   hunter: 'blade', perseus: 'blade', king: 'blade', queen: 'blade', charioteer: 'blade', twins: 'blade', hero: 'blade', centaur: 'blade', maiden: 'blade', relic: 'beam' };
 const camR = new THREE.Vector3(), camU = new THREE.Vector3();
 function beastTint(b) { const w = b.body.volMat.uniforms.uWarm.value; return [0.55 + w.r * 0.45, 0.55 + w.g * 0.45, 0.55 + w.b * 0.45]; }
+// 크게 한 방: 화면 가득 그어지는 거대한 빛의 반달 두 겹 + 땅을 훑는 충격파 + 하늘로 솟는 빛 + 멈칫·흔들림
+function bigFx(b, t) {
+  const H = b.con.size * b.body.scaleK, ts = Math.max(1.2, t.size);
+  const P = new THREE.Vector3(t.x, t.y + t.alt + t.size * 0.55, t.z);
+  const col = beastTint(b), hot = col.map((v) => Math.min(1.5, v * 1.45));
+  camR.setFromMatrixColumn(camera.matrixWorld, 0); camU.setFromMatrixColumn(camera.matrixWorld, 1);
+  const ang = rand(-0.6, 0.6), u = camR.clone().multiplyScalar(Math.cos(ang)).addScaledVector(camU, Math.sin(ang)), v = camR.clone().multiplyScalar(-Math.sin(ang)).addScaledVector(camU, Math.cos(ang));
+  const R = clamp(H * 0.95, ts * 2.2, H * 1.4);
+  fx.slash({ c: P, u, v, R, a0: 2.7, a1: -0.95, s: 0.9 + H * 0.05, min: 5, life: 0.5, sweep: 0.13, col: hot.map((q) => q * 0.8), n: 140, delay: 0.1, taper: -0.25 });
+  fx.slash({ c: P, u, v, R: R * 0.82, a0: 2.5, a1: -0.8, s: 0.6 + H * 0.03, min: 3.6, life: 0.4, sweep: 0.13, col: col.map((q) => q * 0.4), n: 110, delay: 0.12 });
+  fx.slash({ c: P, u, v, R: R * 1.14, a0: 2.6, a1: -0.7, s: 0.35 + H * 0.015, min: 2.2, life: 0.35, sweep: 0.13, col: hot.map((q) => q * 0.55), n: 90, delay: 0.14 });
+  // 충격파 고리
+  const gy = terrainH(t.x, t.z) + 0.8, n = Q.high ? 90 : 50;
+  for (const [sp, sz, k] of [[30, 0.9, 0.7], [17, 0.6, 0.4]]) for (let i = 0; i < n; i++) { const a = (i / n) * 6.283; fx.spawn({ x: t.x, y: gy, z: t.z, vx: Math.cos(a) * sp, vy: 0.5, vz: Math.sin(a) * sp, s: sz, min: 3.2, life: 0.6, c: hot.map((q) => q * k), drag: 0.89, delay: 0.12 }); }
+  // 하늘로 솟구치는 빛
+  for (let i = 0; i < (Q.high ? 40 : 20); i++) fx.spawn({ x: t.x + rand(-1, 1) * ts, y: gy, z: t.z + rand(-1, 1) * ts, vx: rand(-2, 2), vy: rand(14, 34), vz: rand(-2, 2), s: rand(0.2, 0.4), min: 2.2, life: rand(0.5, 0.9), c: hot.map((q) => q * 0.7), drag: 0.95, g: -10, delay: 0.12 });
+  fx.spawn({ x: P.x, y: P.y, z: P.z, s: ts * 2.6, min: 26, life: 0.28, c: hot.map((q) => q * 0.4), drag: 1, delay: 0.12 });
+  fx.spawn({ x: P.x, y: P.y, z: P.z, s: ts * 1.4, min: 14, life: 0.22, c: [1.4, 1.35, 1.3], drag: 1, delay: 0.12 });
+  fx.flash(P.x, P.y + 2, P.z, col, 1800 + H * 40, 55 + H, 0.5, 0.12);
+  later(0.12, () => { quake(0.35); hitStop(0.085); });
+}
 function attackFx(b, t) {
   const style = STYLE[b.con.body] || 'beam';
   const H = b.con.size * b.body.scaleK, ts = Math.max(1.2, t.size);
@@ -725,20 +869,34 @@ function combatUpdate(dt) {
       b.yaw = Math.atan2(-dz, dx);
       if (dist <= reach + 0.5 && b.cd <= 0) {
         b.cd = c.atkInterval; b.atkT = 1;
+        // 네 번째 공격마다 크게 한 방 (큰 반달·충격파·멈칫)
+        b.combo = (b.combo || 0) + 1; b.bigHit = b.combo % 4 === 0;
+        const st = STYLE[c.body] || 'beam';
+        if (st === 'claw' || st === 'bite' || st === 'horn' || st === 'blade') {
+          // 적에게 확 달려들며 침 (뒤에 빛의 잔상)
+          const H = c.size * b.body.scaleK, go = Math.min(dist * 0.6, H * 0.4 + 2.5) * (b.bigHit ? 1.5 : 1);
+          b.dash = 0.13; b.dashV = [(dx / (dist || 1)) * go / 0.13, (dz / (dist || 1)) * go / 0.13];
+        }
         attackFx(b, t);
-        const dmg = (6 + b.power * 0.32) * c.atk * beastMul(b);
+        if (b.bigHit) bigFx(b, t);
+        let dmg = (6 + b.power * 0.32) * c.atk * beastMul(b);
+        if (b.bigHit) { dmg *= 1.6; for (const d of demons.list) if (d.alive && d !== t && Math.hypot(d.x - t.x, d.z - t.z) < t.size + 6) damageDemon(d, dmg * 0.55, b); }
         if (c.ability === 'cleave') {
           for (const d of demons.list) if (d.alive && Math.hypot(d.x - b.x, d.z - b.z) < reach + 3) damageDemon(d, dmg, b);
           audio.hit(true);
         } else if (c.ability === 'aura' || c.ability === 'bolt') {
           damageDemon(t, dmg, b);
         } else { damageDemon(t, dmg * (c.body === 'twins' ? 0.6 : 1), b); if (c.body === 'twins') setTimeout(() => damageDemon(t, dmg * 0.6, b), 250); audio.hit(false); }
+        if (b.bigHit) audio.hit(true);
+        b.bigHit = false;
       }
       if (c.ability === 'stomp' && b.abil <= 0 && dist < 12) {
         b.abil = 5.5; b.atkT = 1;
         for (const d of demons.list) if (d.alive && Math.hypot(d.x - b.x, d.z - b.z) < 11) { damageDemon(d, (6 + b.power * 0.32) * 1.4, b); d.stun = 1.6; }
         for (let i = 0; i < 70; i++) { const a = (i / 70) * 6.28; fx.spawn({ x: b.x + Math.cos(a) * 2, y: b.y + 0.5, z: b.z + Math.sin(a) * 2, vx: Math.cos(a) * 16, vy: 1, vz: Math.sin(a) * 16, s: 0.4, min: 2, life: 0.7, c: [0.8, 0.85, 1] }); }
         fx.flash(b.x, b.y + 3, b.z, [0.85, 0.9, 1], 1400, 50, 0.5);
+        for (const d of demons.list) if (d.alive && Math.hypot(d.x - b.x, d.z - b.z) < 11) { const dd = Math.hypot(d.x - b.x, d.z - b.z) || 1; knock(d, (d.x - b.x) / dd, (d.z - b.z) / dd, 18, 10); }
+        quake(0.4); hitStop(0.06);
         audio.hit(true);
       }
       if (c.ability === 'gaze' && b.abil <= 0 && dist < 30) {
@@ -758,10 +916,17 @@ function combatUpdate(dt) {
       const dx = b.home.x - b.x, dz = b.home.z - b.z;
       if (Math.hypot(dx, dz) > 3) { mx = dx; mz = dz; spd *= 0.6; }
     }
-    if (b.charge > 0) {
+    if (b.dash > 0) {
+      // 달려드는 중: 지나간 자리에 몸빛의 잔상이 남음
+      const k = Math.min(dt, b.dash); b.dash -= dt;
+      b.x += b.dashV[0] * k; b.z += b.dashV[1] * k; b.move = 1;
+      const H = c.size * b.body.scaleK, tc = beastTint(b);
+      for (let i = 0; i < 3; i++) fx.spawn({ x: b.x + rand(-0.3, 0.3) * H, y: b.y + H * rand(0.2, 0.6), z: b.z + rand(-0.3, 0.3) * H, s: H * 0.22, min: 4, life: 0.28, c: tc.map((q) => q * 0.3), drag: 1 });
+    } else if (b.charge > 0) {
       b.charge -= dt;
       b.x += b.chargeDir[0] * 32 * dt; b.z += b.chargeDir[1] * 32 * dt; b.atkT = 1;
-      for (const d of demons.list) if (d.alive && !b.hitSet.has(d) && Math.hypot(d.x - b.x, d.z - b.z) < 5) { b.hitSet.add(d); damageDemon(d, (6 + b.power * 0.32) * 1.2, b); }
+      for (const d of demons.list) if (d.alive && !b.hitSet.has(d) && Math.hypot(d.x - b.x, d.z - b.z) < 5) { b.hitSet.add(d); b.bigHit = true; damageDemon(d, (6 + b.power * 0.32) * 1.2, b); b.bigHit = false; quake(0.25); }
+      { const H = c.size * b.body.scaleK, tc = beastTint(b); for (let i = 0; i < 4; i++) fx.spawn({ x: b.x + rand(-0.3, 0.3) * H, y: b.y + H * rand(0.15, 0.6), z: b.z + rand(-0.3, 0.3) * H, s: H * 0.25, min: 4, life: 0.35, c: tc.map((q) => q * 0.3), drag: 1 }); }
       b.move = 1;
     } else {
       const L = Math.hypot(mx, mz);
@@ -779,6 +944,16 @@ function combatUpdate(dt) {
   for (const d of demons.list) {
     if (!d.alive) { d.dead += dt * 0.9; continue; }
     d.spawnT += dt; d.hitFlash = Math.max(0, d.hitFlash - dt); d.atkCd -= dt;
+    // 얻어맞아 밀려남·공중에 떴다 떨어짐
+    if (d.kbx || d.kbz) {
+      d.x += d.kbx * dt; d.z += d.kbz * dt; const k = Math.pow(0.006, dt); d.kbx *= k; d.kbz *= k;
+      if (Math.abs(d.kbx) + Math.abs(d.kbz) < 0.3) d.kbx = d.kbz = 0;
+      d.y = terrainH(d.x, d.z);
+    }
+    if (d.type !== 'bat' && (d.vy || d.alt > 0)) {
+      d.vy = (d.vy || 0) - 38 * dt; d.alt = Math.max(0, d.alt + d.vy * dt);
+      if (d.alt <= 0 && d.vy < 0) { if (d.vy < -8) fx.darkBurst(d.x, d.y + 0.3, d.z, 6, 4, d.size * 0.4, 0.6, null, 0, 0.3); d.vy = 0; }
+    }
     if (d.stun > 0) { d.stun -= dt; continue; }
     let spd = d.T.speed * (d.slow > 0 ? 0.5 : 1);
     d.slow = Math.max(0, d.slow - dt);
@@ -813,8 +988,18 @@ function combatUpdate(dt) {
         spd = 0;
         if (d.atkCd <= 0) {
           d.atkCd = d.T.atkInterval;
-          if (!(tgt.con.ability === 'decoy' && Math.random() < 0.5)) { tgt.hp -= d.T.dmg; tgt.hurt = 1; darkLunge(d, tgt); }
-          if (tgt.hp <= 0) dismiss(tgt, false);
+          // 덮치기: 늑대는 높이 뛰어올라, 기는 그림자는 낮게 몸을 날려 달려들고, 큰 놈은 몸을 앞으로 내던짐 → 닿는 순간 공격
+          const ux = (tx - d.x) / (dist || 1), uz = (tz - d.z) / (dist || 1);
+          if (!d.T.boss) { const p = d.type === 'wolf' ? 13 : d.type === 'crawler' ? 9 : 5; d.kbx = ux * p; d.kbz = uz * p; if (d.type === 'wolf' || d.type === 'crawler') d.vy = d.type === 'wolf' ? 9 : 5; }
+          const t0 = tgt;
+          later(d.T.boss ? 0.05 : 0.17, () => {
+            if (!d.alive || !t0.alive) return;
+            if (!(t0.con.ability === 'decoy' && Math.random() < 0.5)) {
+              t0.hp -= d.T.dmg; t0.hurt = 1; darkLunge(d, t0);
+              if (d.T.boss || d.type === 'wraith') { const k = d.T.boss ? 2.5 : 1.2; t0.x += ux * k; t0.z += uz * k; } // 큰 놈에게 맞으면 신수도 밀려남
+            }
+            if (t0.hp <= 0) dismiss(t0, false);
+          });
         }
       }
     } else { tx = 0; tz = 0; }
@@ -951,6 +1136,16 @@ function step(rawDt, doRender) {
   const dt = G.fixedDt || Math.min(rawDt, 0.05 * G.speed);
   if (G.state === 'play' && !document.hidden) adaptRes(rawDt);
   T += dt;
+  // 타격 정지: 큰 한 방이 들어가는 순간 싸움만 아주 잠깐 거의 멈춤 (애니메이션의 멈칫)
+  let cdt = dt;
+  if (G.hitStop > 0) { G.hitStop -= dt; cdt = dt * 0.1; }
+  G.hsCool = (G.hsCool || 0) - dt;
+  G.quake = Math.max(0, (G.quake || 0) - dt * 1.8);
+  if (G.timers && G.timers.length) {
+    for (const tm of G.timers) tm.t -= cdt;
+    const due = G.timers.filter((tm) => tm.t <= 0); G.timers = G.timers.filter((tm) => tm.t > 0);
+    for (const tm of due) tm.fn();
+  }
   // 시점 복귀 애니메이션
   if (view.tYaw != null) {
     let d = view.tYaw - view.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
@@ -994,7 +1189,7 @@ function step(rawDt, doRender) {
     sky.drawMeteor(m);
     if (m.t > m.dur) { G.meteor = null; sky.drawMeteor(null); }
   }
-  if (playing || G.state === 'end') combatUpdate(playing ? dt : dt * 0.5);
+  if (playing || G.state === 'end') combatUpdate(playing ? cdt : cdt * 0.5);
   // 별 표시
   for (const id in S) {
     const s = S[id];
@@ -1065,17 +1260,16 @@ function step(rawDt, doRender) {
     const formT = b.born - b.landAt;
     if (formT > 0 && !b.landed) {
       b.landed = true;
-      fx.burst(b.x, b.y + 1, b.z, 90, [1, 0.9, 0.7], 12, 0.35, 1.2);
-      for (const d of demons.list) if (d.alive) { const dd = Math.hypot(d.x - b.x, d.z - b.z); if (dd < 16) { d.x += ((d.x - b.x) / dd) * 9; d.z += ((d.z - b.z) / dd) * 9; damageDemon(d, 10 + b.power * 0.2, b); } }
+      fx.burst(b.x, b.y + 1, b.z, 60, [1, 0.9, 0.7], 10, 0.3, 1.2); // 빛이 몸이 되며 한 번 더 퍼짐 (악귀를 날리는 충격파는 착지 순간에)
     }
     b.body.form = clamp(formT / 1.3, 0, 1);
     b.body.dissolve = b.alive ? 0 : clamp(b.dissolveT / 2.2, 0, 1);
     const alpha = b.alive ? clamp(formT * 2, 0, 1) : 1 - clamp(b.dissolveT / 2.2, 0, 1);
-    b.body.update(dt, T, { pos: new THREE.Vector3(b.x, b.y, b.z), yaw: b.yaw, move: b.move, atk: b.atkT, hp: b.hp / b.maxHp, alpha: formT < 0 ? 0 : alpha, hurt: b.hurt, cam: camera.position, vp: VP });
+    b.body.update(cdt, T, { pos: new THREE.Vector3(b.x, b.y, b.z), yaw: b.yaw, move: b.move, atk: b.atkT, hp: b.hp / b.maxHp, alpha: formT < 0 ? 0 : alpha, hurt: b.hurt, cam: camera.position, vp: VP });
   }
   demons.lights = G.beasts.filter((b) => b.alive && b.born > b.landAt).map((b) => { const H = b.con.size * b.body.scaleK; return { x: b.x, y: b.y + H * 0.45, z: b.z, r: H * 0.7 }; });
-  demons.update(dt, T, camera);
-  fx.update(dt);
+  demons.update(cdt, T, camera);
+  fx.update(cdt);
   // 삼각 결계 표시
   drawOverlay(dt);
   // 하늘

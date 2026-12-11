@@ -87,8 +87,9 @@ export class DemonSystem {
           // 가장자리 연기엔 꺼져 가는 불씨 같은 검붉은 기운: 어두운 땅 위에서도 형체가 읽히게
           float em = vE * sm * sm;
           vec3 c = mix(vec3(0.002, 0.001, 0.004), vec3(0.07, 0.01, 0.018), clamp(em, 0.0, 1.0));
-          c += vec3(0.17, 0.19, 0.23) * vL * sm * sm * 1.6; // 가까운 신수 빛을 받아 연기 가장자리가 희미하게 드러남 (속은 짙게 남음)
-          c += vec3(1.0, 0.34, 0.07) * smoothstep(0.45, 1.8, em) * 1.6; // 빛에 맞은 자리는 타들어 가는 주황 잉걸
+          float burn = smoothstep(0.45, 1.8, em);
+          c += vec3(0.17, 0.19, 0.23) * vL * sm * sm * 1.6 * (1.0 - burn); // 가까운 신수 빛을 받아 연기 가장자리가 희미하게 드러남 (속은 짙게 남음)
+          c += vec3(0.62, 0.035, 0.03) * burn * 0.85; // 빛에 맞은 자리는 검붉게 타들어 감 (주황 불꽃처럼 보이지 않게)
           gl_FragColor = vec4(c, clamp(a, 0.0, 0.92));
         }`,
       transparent: true, depthWrite: false, blending: THREE.NormalBlending,

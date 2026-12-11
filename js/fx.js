@@ -14,7 +14,7 @@ export class FX {
     this.mat = new THREE.ShaderMaterial({
       uniforms: { uPx: { value: 1 } },
       vertexShader: `attribute vec3 aColor; attribute float aSize; attribute float aMin; uniform float uPx; varying vec3 vC;
-        void main(){ vC = aColor; vec4 mv = modelViewMatrix * vec4(position,1.0); gl_PointSize = clamp(uPx * 500.0 * aSize / -mv.z, aMin * uPx, 60.0 * uPx); gl_Position = projectionMatrix * mv; }`,
+        void main(){ vC = aColor; vec4 mv = modelViewMatrix * vec4(position,1.0); gl_PointSize = clamp(uPx * 500.0 * aSize / -mv.z, aMin * uPx, 150.0 * uPx); gl_Position = projectionMatrix * mv; }`,
       fragmentShader: `varying vec3 vC; void main(){ vec2 q = gl_PointCoord*2.0-1.0; float r = dot(q,q); if (r > 1.0) discard; float e = (exp(-r*5.0) - 0.0067) * (1.0 - r); gl_FragColor = vec4(vC * e, 1.0); }`,
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     });
@@ -30,14 +30,16 @@ export class FX {
     dg.setAttribute('aA', new THREE.BufferAttribute(new Float32Array(this.dmax), 1));
     dg.setAttribute('aSize', new THREE.BufferAttribute(new Float32Array(this.dmax), 1));
     dg.setAttribute('aE', new THREE.BufferAttribute(new Float32Array(this.dmax), 1));
+    dg.setAttribute('aR', new THREE.BufferAttribute(new Float32Array(this.dmax), 1));
     dg.setDrawRange(0, 0);
     this.darkMat = new THREE.ShaderMaterial({
       uniforms: { uPx: { value: 1 } },
-      vertexShader: `attribute float aA, aSize, aE; uniform float uPx; varying float vA, vE;
-        void main(){ vA = aA; vE = aE; vec4 mv = modelViewMatrix * vec4(position,1.0); gl_PointSize = clamp(uPx * 500.0 * aSize / -mv.z, 1.5 * uPx, 90.0 * uPx); gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: `varying float vA, vE; void main(){ vec2 q = gl_PointCoord*2.0-1.0; float r = dot(q,q); float a = exp(-r*3.2) * vA; if (a < 0.01) discard;
+      vertexShader: `attribute float aA, aSize, aE, aR; uniform float uPx; varying float vA, vE, vR;
+        void main(){ vA = aA; vE = aE; vR = aR; vec4 mv = modelViewMatrix * vec4(position,1.0); gl_PointSize = clamp(uPx * 500.0 * aSize / -mv.z, 1.5 * uPx, 90.0 * uPx); gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: `varying float vA, vE, vR; void main(){ vec2 q = gl_PointCoord*2.0-1.0; float r = dot(q,q); float a = exp(-r*3.2) * vA; if (a < 0.01) discard;
         // 가장자리가 빛에 타들어 가는 붉은 잉걸
-        vec3 c = mix(vec3(0.006,0.004,0.008), vec3(0.75,0.22,0.05), clamp(vE * 0.6 * smoothstep(0.35, 0.85, r) * smoothstep(0.55, 1.0, cos(atan(q.y, q.x) - vE * 23.0)), 0.0, 1.0)); gl_FragColor = vec4(c, a); }`,
+        vec3 c = mix(vec3(0.006,0.004,0.008), vec3(0.75,0.22,0.05), clamp(vE * 0.6 * smoothstep(0.35, 0.85, r) * smoothstep(0.55, 1.0, cos(atan(q.y, q.x) - vE * 23.0)), 0.0, 1.0)); // 악귀의 공격: 검붉은 핏빛 (보통 섞기라 신수의 하얀 빛 위에서도 붉게 보임)
+        c = mix(c, mix(vec3(0.2, 0.0, 0.015), vec3(0.58, 0.025, 0.03), exp(-r * 5.0)), vR); gl_FragColor = vec4(c, a); }`,
       transparent: true, depthWrite: false,
     });
     this.darkPts = new THREE.Points(dg, this.darkMat);
@@ -52,7 +54,7 @@ export class FX {
     const pg = new THREE.PlaneGeometry(1, 1, 1, 24); pg.translate(0, 0.5, 0);
     for (let i = 0; i < 6; i++) {
       const m = new THREE.ShaderMaterial({
-        uniforms: { uA: { value: 0 }, uC: { value: new THREE.Color(1, 0.9, 0.7) }, uF: { value: 0 }, uW: { value: 1 }, uH: { value: 100 }, uT: { value: 0 }, uDir: { value: new THREE.Vector3(0, 1, 0) }, uWT: { value: 1 } },
+        uniforms: { uA: { value: 0 }, uC: { value: new THREE.Color(1, 0.9, 0.7) }, uF: { value: 0 }, uW: { value: 1 }, uH: { value: 100 }, uT: { value: 0 }, uDir: { value: new THREE.Vector3(0, 1, 0) }, uWT: { value: 1 }, uSoft: { value: 0 } },
         vertexShader: /* glsl */`
           uniform float uW, uH, uWT; uniform vec3 uDir; varying vec2 vUv;
           void main(){
@@ -65,7 +67,7 @@ export class FX {
             gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
           }`,
         fragmentShader: /* glsl */`
-          uniform float uA, uF, uT; uniform vec3 uC; varying vec2 vUv;
+          uniform float uA, uF, uT, uSoft; uniform vec3 uC; varying vec2 vUv;
           void main(){
             float x = abs(vUv.x - 0.5) * 2.0;
             float y = vUv.y;
@@ -73,7 +75,7 @@ export class FX {
             float sH = pow(1.0 - uF, 3.0); float head = smoothstep(sH - 0.01 - sH * 0.04, sH + 0.002, y); // 먼 위쪽은 화면에서 짧게 보이니 머리가 땅 가까이로 갈수록 천천히 (화면에서 고르게 내려옴)
             float core = exp(-x * x * 60.0) * 1.2 + exp(-x * x * 7.0) * 0.35 + exp(-x * 2.5) * 0.08;
             float flick = 0.85 + 0.15 * sin(y * 40.0 - uT * 30.0);
-            float fade = smoothstep(0.0, 0.08, y) * (0.35 + 0.65 * smoothstep(1.0, 0.0, y));
+            float fade = smoothstep(0.0, 0.08, y) * (0.35 + 0.65 * smoothstep(1.0, 0.0, y)) * mix(1.0, pow(smoothstep(1.0, 0.0, y), 1.5), uSoft); // uSoft: 짧은 빛은 위끝이 완전히 사라짐
             float glowBase = exp(-y * 28.0) * 0.6;
             vec3 c = uC * (core * flick * fade + glowBase * exp(-x * 3.0)) * head * uA * smoothstep(1.0, 0.6, x); // 판 가장자리 전에 0이 되어 네모난 빛기둥 테두리가 안 보임
             gl_FragColor = vec4(c, 1.0);
@@ -91,7 +93,7 @@ export class FX {
     p.on = true; p.t = 0; p.life = o.life || 1.6; p.delay = o.delay || 0; p.fall = o.fall || 0.35;
     p.mesh.position.set(x, y, z);
     const u = p.mesh.material.uniforms;
-    u.uH.value = o.h || 400; u.uW.value = o.w || 6; u.uWT.value = o.wt || 1; u.uDir.value.copy(o.dir || new THREE.Vector3(0, 1, 0)); u.uC.value.setRGB(...(o.c || [1, 0.9, 0.7])); u.uA.value = 0; u.uF.value = 0;
+    u.uH.value = o.h || 400; u.uW.value = o.w || 6; u.uWT.value = o.wt || 1; u.uSoft.value = o.soft || 0; u.uDir.value.copy(o.dir || new THREE.Vector3(0, 1, 0)); u.uC.value.setRGB(...(o.c || [1, 0.9, 0.7])); u.uA.value = 0; u.uF.value = 0;
   }
   // 별에서 출발해 꼬리를 끌며 흐르는 빛줄기 하나 (점을 촘촘히 이어 하나의 선처럼)
   streak(o) {
@@ -104,7 +106,7 @@ export class FX {
   // 어둠 조각 하나
   dark(o) {
     if (this.d.length >= this.dmax) return;
-    this.d.push({ x: o.x, y: o.y, z: o.z, vx: o.vx || 0, vy: o.vy || 0, vz: o.vz || 0, life: 0, max: o.life || 1, s: o.s || 0.5, grow: o.grow ?? 1.5, a: o.a ?? 0.8, e: o.e ?? 0.6, drag: o.drag ?? 0.88, g: o.g ?? 0.5, delay: o.delay || 0 });
+    this.d.push({ x: o.x, y: o.y, z: o.z, vx: o.vx || 0, vy: o.vy || 0, vz: o.vz || 0, life: 0, max: o.life || 1, s: o.s || 0.5, grow: o.grow ?? 1.5, a: o.a ?? 0.8, e: o.e ?? 0.6, drag: o.drag ?? 0.88, g: o.g ?? 0.5, delay: o.delay || 0, r: o.r || 0 });
   }
   // 어둠이 찢겨 사방으로 흩어짐 (dir 쪽으로 더 많이)
   darkBurst(x, y, z, n, speed = 7, s = 0.5, life = 1.1, dir = null, delay = 0, ember = 0.45, spread = s) {
@@ -135,6 +137,17 @@ export class FX {
       const d = (o.delay || 0) + k * T;
       this.spawn({ x, y, z, s: (o.s || 0.35) * (0.3 + 0.7 * w), min: (o.min || 3) * (0.3 + 0.7 * w), life: o.life || 0.28, c: col, drag: 1, delay: d });
       this.spawn({ x, y, z, s: (o.s || 0.35) * 2.6 * w, min: 4, life: (o.life || 0.28) * 0.8, c: col.map((q) => q * 0.16), drag: 1, delay: d });
+    }
+  }
+  // 핏빛 베기: slash와 같은 호를 검붉은 보통 섞기 입자로 (밝은 신수 몸 위에서도 붉게 보임)
+  redSlash(o) {
+    const T = o.sweep ?? 0.1, arc = o.R * Math.abs(o.a1 - o.a0);
+    const M = Math.min(120, Math.max(o.n || 30, Math.ceil(arc / ((o.s || 0.35) * 0.25))));
+    const c = o.c, u = o.u, v = o.v, R = o.R;
+    for (let j = 0; j < M; j++) {
+      const k = j / (M - 1), th = o.a0 + (o.a1 - o.a0) * k, w = Math.sin(Math.PI * Math.min(1, k * 1.15)) ** 0.7;
+      const x = c.x + (u.x * Math.cos(th) + v.x * Math.sin(th)) * R, y = c.y + (u.y * Math.cos(th) + v.y * Math.sin(th)) * R, z = c.z + (u.z * Math.cos(th) + v.z * Math.sin(th)) * R;
+      this.dark({ x, y, z, s: (o.s || 0.35) * (0.35 + 0.65 * w), life: o.life || 0.4, a: o.a ?? 0.9, e: 0, r: 1, grow: 0.3, drag: 1, g: -1.5, delay: (o.delay || 0) + k * T });
     }
   }
   // 자유 입자
@@ -173,7 +186,7 @@ export class FX {
       if (q >= 1) f.life = 0;
     }
     {
-      const DP = this.darkPts.geometry.attributes.position.array, DA = this.darkPts.geometry.attributes.aA.array, DS = this.darkPts.geometry.attributes.aSize.array, DE = this.darkPts.geometry.attributes.aE.array;
+      const DP = this.darkPts.geometry.attributes.position.array, DA = this.darkPts.geometry.attributes.aA.array, DS = this.darkPts.geometry.attributes.aSize.array, DE = this.darkPts.geometry.attributes.aE.array, DR = this.darkPts.geometry.attributes.aR.array;
       let k = 0; const alive = [];
       for (const p of this.d) {
         if (p.delay > 0) { p.delay -= dt; if (p.delay > 0) { alive.push(p); continue; } p.life = -p.delay - dt; p.delay = 0; }
@@ -182,12 +195,12 @@ export class FX {
         p.vx *= dr; p.vz *= dr; p.vy = p.vy * dr + p.g * dt;
         p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
         DP[k * 3] = p.x; DP[k * 3 + 1] = p.y; DP[k * 3 + 2] = p.z;
-        DA[k] = p.a * Math.min(1, f * 10) * (1 - f) * (1 - f); DS[k] = p.s * (1 + p.grow * f); DE[k] = p.e * (1 - f);
+        DA[k] = p.a * Math.min(1, f * 10) * (1 - f) * (1 - f); DS[k] = p.s * (1 + p.grow * f); DE[k] = p.e * (1 - f); DR[k] = p.r;
         k++;
       }
       this.d = alive;
       const g = this.darkPts.geometry; g.setDrawRange(0, k);
-      for (const n of ['position', 'aA', 'aSize', 'aE']) g.attributes[n].needsUpdate = true;
+      for (const n of ['position', 'aA', 'aSize', 'aE', 'aR']) g.attributes[n].needsUpdate = true;
     }
     const P = this.points.geometry.attributes.position.array, C = this.points.geometry.attributes.aColor.array;
     const S = this.points.geometry.attributes.aSize.array, M = this.points.geometry.attributes.aMin.array;
