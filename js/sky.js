@@ -149,18 +149,18 @@ export class Sky {
           float cen = dot(d, uGalCenter);
           vec3 wq = d * 3.0 + vec3(fbm(d * 2.0 + 1.7), fbm(d * 2.0 - 4.1), fbm(d * 2.0 + 8.3)) * 0.9;
           float cloud = fbm(wq * 2.2);
-          float grain = fbm(d * 38.0) * 0.5 + fbm(d * 90.0) * 0.5;
+          float grain = fbm(d * 24.0) * 0.7 + fbm(d * 55.0) * 0.3; // 잘게 부서진 먼지 결은 줄이고 부드러운 별빛 구름으로
           float width = 0.11 + 0.07 * fbm(d * 1.5 + 2.0) + 0.06 * smoothstep(0.2, 1.0, cen);
           float band = exp(-b * b / (width * width));
           float core = exp(-b * b / (width * width * 0.25));
           float db = (b + 0.012 * sin(cen * 9.0)) / (width * 0.35);
           float dust = smoothstep(0.42, 0.7, fbm(wq * 3.5 + 11.0)) * exp(-db * db);
-          float mw = band * (0.18 + 1.25 * cloud * cloud) + core * 0.6 * cloud;
-          mw *= (0.6 + 0.55 * grain) * (0.55 + 0.75 * pow(cen * 0.5 + 0.5, 3.0));
-          mw *= 1.0 - 0.75 * dust;
+          float mw = band * (0.18 + 1.0 * cloud * cloud) + core * 0.35 * cloud;
+          mw *= (0.75 + 0.35 * grain) * (0.6 + 0.4 * pow(cen * 0.5 + 0.5, 3.0));
+          mw *= 1.0 - 0.45 * dust;
           mw *= smoothstep(-0.02, 0.3, h);
-          vec3 mwC = mix(vec3(0.70, 0.76, 0.95), vec3(1.0, 0.86, 0.68), smoothstep(0.3, 0.95, cen));
-          c += mwC * 0.1 * mw * (1.0 - uDawn) * (1.0 - uDark * 0.8);
+          vec3 mwC = mix(vec3(0.66, 0.74, 0.98), vec3(0.9, 0.86, 0.82), smoothstep(0.4, 0.98, cen)); // 베이지 먼지색 대신 푸른 기 도는 희미한 빛
+          c += mwC * 0.06 * mw * (1.0 - uDawn) * (1.0 - uDark * 0.8); // 별보다 한참 뒤의 배경 빛: 별을 덮거나 번져 보이지 않게 낮춤
           // 대기광(초록빛 띠)과 먼 도시 불빛, 지평선 아지랑이
           float ag = (h - 0.13) / 0.09;
           c += vec3(0.004, 0.011, 0.006) * exp(-ag * ag) * (1.0 - uDawn);
