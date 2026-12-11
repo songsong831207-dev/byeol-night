@@ -122,7 +122,8 @@ export class FX {
   }
   // 빛의 베기: 중심 c에서 평면(u,v) 위 반지름 R인 호를 a0→a1로 쓸고 지나감
   slash(o) {
-    const M = o.n || 34, T = o.sweep ?? 0.12;
+    const T = o.sweep ?? 0.12, arc = o.R * Math.abs(o.a1 - o.a0);
+    const M = Math.min(200, Math.max(o.n || 34, Math.ceil(arc / ((o.s || 0.35) * 0.12)))); // 가는 끝자락도 점선으로 끊기지 않게 촘촘히
     const c = o.c, u = o.u, v = o.v, R = o.R;
     const col = o.col || [1, 0.92, 0.75];
     for (let j = 0; j < M; j++) {
