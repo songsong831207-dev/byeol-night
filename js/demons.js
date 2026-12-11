@@ -6,7 +6,7 @@ export const DEMON_TYPES = {
   // 전부 사람 꼴의 악귀. 잔챙이는 떼로 빠르게 달려오고, 센 놈(검귀·거인·군주)은 칼을 씀
   crawler: { ko: '그림자 졸개', hp: 17, speed: 7.2, dmg: 4, size: 2.5, n: 200, atkInterval: 1.0, range: 2.4 },
   wolf: { ko: '질주귀', hp: 13, speed: 11.5, dmg: 3, size: 2.3, n: 180, atkInterval: 0.7, range: 2.4 },
-  wraith: { ko: '검귀', hp: 170, speed: 6, dmg: 13, size: 3.9, n: 320, atkInterval: 1.3, range: 3.4, sword: true, named: true },
+  wraith: { ko: '검귀', hp: 200, speed: 6.5, dmg: 13, size: 6.6, n: 320, atkInterval: 1.3, range: 3.4, sword: true, named: true },
   bat: { ko: '날개 악귀', hp: 16, speed: 11, dmg: 0, size: 2.0, n: 160, atkInterval: 1, range: 2, fly: true },
   giant: { ko: '그믐 거인', hp: 1500, speed: 3.6, dmg: 40, size: 13, n: 900, atkInterval: 2.0, range: 8, boss: true, sword: true, named: true },
   lord: { ko: '밤의 군주', hp: 3800, speed: 4, dmg: 60, size: 16, n: 1300, atkInterval: 1.8, range: 10, boss: true, sword: true, named: true },

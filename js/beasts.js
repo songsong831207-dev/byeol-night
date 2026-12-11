@@ -923,9 +923,11 @@ export class BeastBody {
     });
     this.lines.geometry.attributes.position.needsUpdate = true;
     // 배치
-    this.group.position.copy(st.pos);
-    this.group.rotation.set(0, st.yaw, 0);
-    this.group.scale.setScalar(this.size);
+    // 역동적 움직임: 공중으로 뜸(air), 몸을 숙이고 젖힘(tilt), 돌기(spin), 옆으로 기욺(roll), 눌림·늘어남(sq)
+    this.group.position.copy(st.pos); this.group.position.y += st.air || 0;
+    this.group.rotation.order = 'YZX';
+    this.group.rotation.set(st.roll || 0, st.yaw + (st.spin || 0), st.tilt || 0);
+    { const q = st.sq || 0; this.group.scale.set(this.size * (1 - q * 0.5), this.size * (1 + q), this.size * (1 - q * 0.5)); }
     this.group.updateMatrixWorld(true);
     this.volMat.uniforms.uWorld.value.copy(this.group.matrixWorld);
     if (st.vp) this.volMat.uniforms.uVP.value.copy(st.vp);
@@ -944,7 +946,7 @@ export class BeastBody {
     this.starMat.uniforms.uTime.value = t;
     this.lineMat.opacity = st.alpha * 0.22;
     if (this.light) {
-      this.light.position.set(st.pos.x, st.pos.y + this.h * 0.6 * this.size, st.pos.z);
+      this.light.position.set(st.pos.x, st.pos.y + (st.air || 0) + this.h * 0.6 * this.size, st.pos.z);
       this.light.intensity = LK * st.alpha * (8 + 14 * this.bright) * (0.5 + 0.5 * (st.hp ?? 1));
       this.light.distance = 26 * this.scaleK;
     }

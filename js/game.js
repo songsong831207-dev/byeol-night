@@ -147,7 +147,7 @@ function updateScreen() {
 // 하늘에 실제로 떠 있는 별 (누를 수 있는 별)
 function litStar(id) { return available(id) && scr[id] && scr[id].on && S[id].vis > 0.12; }
 // 별이 절반 넘게 뜬 별자리만 안내선이 뜨고 이을 수 있음
-function conReady(c) { if (c.active) return false; let up = 0; for (const id of c.stars) if (available(id)) up++; return up >= Math.ceil(c.stars.length / 2); }
+function conReady(c) { if (c.active) return false; let up = 0; for (const id of c.stars) if (litStar(id)) up++; /* 지평선 위에 실제로 뜬 별만 셈 */ return up >= Math.ceil(c.stars.length / 2); }
 function segDist(px, py, a, b) {
   const dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy || 1;
   const t = clamp(((px - a.x) * dx + (py - a.y) * dy) / L, 0, 1);
@@ -353,12 +353,13 @@ function dismiss(b, toSky) {
 // ---------- 웨이브
 const DAWN_T = 330;
 const WAVES = [
-  { at: 4, dur: 40, dirs: 1, list: { crawler: 16, wolf: 5 } },
-  { at: 50, dur: 42, dirs: 2, list: { crawler: 26, wolf: 11 } },
-  { at: 102, dur: 45, dirs: 2, list: { crawler: 30, wolf: 14, wraith: 6 }, boss: { type: 'giant', at: 36 }, omen: true },
-  { at: 168, dur: 50, dirs: 3, list: { crawler: 40, wolf: 20, wraith: 9, bat: 10 }, omen: true },
-  { at: 230, dur: 50, dirs: 4, list: { crawler: 52, wolf: 26, wraith: 13, bat: 14 }, omen: true },
-  { at: 290, dur: 30, dirs: 4, list: { crawler: 24, wraith: 5, bat: 6 }, boss: { type: 'lord', at: 0 }, final: true, omen: true },
+  // 5차: 물량 약 1.7배 (잔챙이 떼가 신수를 둘러싸고, 신수는 광역기로 쓸어 냄)
+  { at: 4, dur: 40, dirs: 1, list: { crawler: 28, wolf: 10 } },
+  { at: 50, dur: 42, dirs: 2, list: { crawler: 44, wolf: 20 } },
+  { at: 102, dur: 45, dirs: 2, list: { crawler: 52, wolf: 24, wraith: 8 }, boss: { type: 'giant', at: 36 }, omen: true },
+  { at: 168, dur: 50, dirs: 3, list: { crawler: 68, wolf: 34, wraith: 12, bat: 12 }, omen: true },
+  { at: 230, dur: 50, dirs: 4, list: { crawler: 88, wolf: 44, wraith: 16, bat: 16 }, omen: true },
+  { at: 290, dur: 30, dirs: 4, list: { crawler: 40, wolf: 16, wraith: 8, bat: 8 }, boss: { type: 'lord', at: 0 }, final: true, omen: true },
 ];
 const WAVE_KO = ['첫 번째 어둠', '두 번째 어둠', '세 번째 어둠', '네 번째 어둠', '다섯 번째 어둠', '밤의 군주'];
 function waveDirs(i) {
@@ -399,7 +400,7 @@ function beginWave(i) {
   G.dirs = dirs;
   for (const [type, n] of Object.entries(W.list)) {
     // 한 마리씩 흘러오지 않고 몇 마리씩 무리 지어 숲에서 쏟아져 나옴
-    const pack = { crawler: 4, wolf: 3, bat: 2 }[type] || 1, packs = Math.ceil(n / pack);
+    const pack = { crawler: 6, wolf: 5, bat: 2 }[type] || 1, packs = Math.ceil(n / pack);
     for (let k = 0; k < n; k++) { const pi = Math.floor(k / pack); G.spawns.push({ at: W.at + (pi / packs) * W.dur * 0.85 + rand(0, 1.2), type, dir: dirs[pi % dirs.length] }); }
   }
   if (W.boss) G.spawns.push({ at: W.at + W.boss.at, type: W.boss.type, dir: dirs[0] });
@@ -800,7 +801,8 @@ function attackFx(b, t) {
   if (style === 'claw' || style === 'bite') {
     // 발톱 세 줄기가 비스듬히 그어짐 (물기는 위아래로 맞물리는 두 줄)
     const Pc = P.clone(); Pc.y = Math.max(P.y, b.y + H * 0.32); Pc.lerp(new THREE.Vector3(b.x, Pc.y, b.z), 0.15);
-    const R = Math.max(ts * 1.6, H * 0.5), m = style === 'bite' ? 0 : -0.75 + (Math.random() - 0.5) * 0.5;
+    const flip = (b.combo || 0) % 2 ? -1 : 1; // 번갈아 반대 대각선으로 할큄
+    const R = Math.max(ts * 1.6, H * 0.5), m = style === 'bite' ? 0 : flip * (-0.75 + (Math.random() - 0.5) * 0.5);
     const rows = style === 'bite' ? [-1, 1] : [-1, 0, 1];
     for (const i of rows) {
       const mm = style === 'bite' ? (i < 0 ? Math.PI * 0.5 : -Math.PI * 0.5) : m;
@@ -829,8 +831,10 @@ function attackFx(b, t) {
     const c = new THREE.Vector3(b.x, b.y + H * 0.5, b.z).addScaledVector(f, Math.min(L * 0.35, H * 0.2));
     const R = clamp(L * 0.75 + ts * 0.5, H * 0.4, H * 0.7);
     const u = camR.clone().multiplyScalar(side), v = camU;
-    fx.slash({ c, u, v, R, a0: 2.1, a1: -0.75, s: 0.9 + H * 0.06, min: 4.5, life: 0.42, sweep: 0.16, col: hot, n: 70, taper: -0.2 });
-    fx.slash({ c, u, v, R: R * 0.88, a0: 1.9, a1: -0.6, s: 0.7 + H * 0.04, min: 3.4, life: 0.3, sweep: 0.16, col: col.map((q) => q * 0.5), n: 70, delay: 0.02 });
+    // 내려베기 → 올려베기 → 가로베기 순으로 바뀜
+    const cb = (b.combo || 0) % 3, A0 = [2.1, -1.2, 0.9][cb], A1 = [-0.75, 1.6, -2.3][cb];
+    fx.slash({ c, u, v, R, a0: A0, a1: A1, s: 0.9 + H * 0.06, min: 4.5, life: 0.42, sweep: 0.16, col: hot, n: 70, taper: -0.2 });
+    fx.slash({ c, u, v, R: R * 0.88, a0: A0 - Math.sign(A0 - A1) * 0.2, a1: A1 + Math.sign(A0 - A1) * 0.15, s: 0.7 + H * 0.04, min: 3.4, life: 0.3, sweep: 0.16, col: col.map((q) => q * 0.5), n: 70, delay: 0.02 });
     glow(P, 1.2, 0.07); flashAt(P, 700 + H * 30, 42 + H, 0.35, 0.06);
   } else if (style === 'sting') {
     // 독침: 몸 뒤에서 치켜든 꼬리 끝이 높이 휘어 올라갔다가 적에게 번개처럼 내리꽂힘
@@ -856,6 +860,370 @@ function attackFx(b, t) {
     glow(P, 1, 0.22); flashAt(P, 520 + H * 20, 34 + H, 0.32, 0.2);
   }
 }
+// ---------- 신수 큰 기술: 둘러싼 악귀 떼를 쓸어 내는 광역기와 공격 바리에이션
+//   회전 베기 / 도약 내려찍기 / 빛 조각 비 / 일섬 돌진 / 띄워 올려 공중 연타
+const MOVES = { claw: ['spin', 'leap', 'launch'], bite: ['leap', 'spin', 'launch'], horn: ['thrust', 'leap', 'spin'], blade: ['spin', 'thrust', 'launch', 'leap'],
+  sting: ['rain', 'spin', 'thrust'], wing: ['rain', 'leap', 'spin'], beam: ['rain', 'thrust'] };
+const AOE = { spin: 1, leap: 1, rain: 1 };
+const bH = (b) => b.con.size * b.body.scaleK;
+const bBase = (b) => (6 + b.power * 0.32) * b.con.atk * beastMul(b);
+const hotOf = (col, k = 1.45) => col.map((q) => Math.min(1.5, q * k));
+function crowdNear(x, z, r) { let n = 0; for (const d of demons.list) if (d.alive && !(d.type === 'bat' && d.alt > 14) && Math.hypot(d.x - x, d.z - z) < r) n++; return n; }
+function pickMove(b, t, dist) {
+  const H = bH(b), st = STYLE[b.con.body] || 'beam';
+  const n = crowdNear(b.x, b.z, 14 + H * 0.5);
+  if (n < 2 && Math.random() < 0.45) { b.mvCd = 0.7; return false; } // 혼자 상대할 땐 가끔만
+  let opts = MOVES[st].filter((k) => (n >= 3 ? AOE[k] : !AOE[k]));
+  if (t.T.boss || t.type === 'bat') opts = opts.filter((k) => k !== 'launch');
+  if (!opts.length) opts = MOVES[st].filter((k) => k !== 'launch');
+  const k = b.forceMove || opts[Math.floor(Math.random() * opts.length)];
+  const dx = t.x - b.x, dz = t.z - b.z, L = Math.hypot(dx, dz) || 1;
+  const m = { k, t: 0, tgt: t, done: {}, ux: dx / L, uz: dz / L, x0: b.x, z0: b.z };
+  b.yaw = Math.atan2(-dz, dx);
+  if (k === 'spin') m.dur = 0.72;
+  else if (k === 'leap') {
+    // 떼 한가운데로 뛰어듦
+    let cx = 0, cz = 0, w = 0;
+    for (const d of demons.list) if (d.alive && d.type !== 'bat' && Math.hypot(d.x - t.x, d.z - t.z) < 16) { cx += d.x; cz += d.z; w++; }
+    cx = w ? cx / w : t.x; cz = w ? cz / w : t.z;
+    const ex = cx - b.x, ez = cz - b.z, el = Math.hypot(ex, ez);
+    const go = clamp(el, 6, 34);
+    m.x1 = b.x + (ex / (el || 1)) * go; m.z1 = b.z + (ez / (el || 1)) * go;
+    b.yaw = Math.atan2(-ez, ex);
+    m.dur = 0.95; m.peak = H * 0.7 + 7 + go * 0.15;
+  } else if (k === 'rain') m.dur = 1.05;
+  else if (k === 'thrust') { m.len = clamp(dist + 7 + H * 0.3, 16, 46); m.dur = 0.62; }
+  else if (k === 'launch') m.dur = 1.12;
+  b.mv = m; b.mvCd = AOE[k] ? rand(1.7, 2.6) : rand(2.4, 3.6); b.dash = 0; b.charge = 0;
+  return true;
+}
+// 둘레를 수평으로 크게 베는 빛의 고리
+function ringSlash(b, y, R, tilt, col, delay = 0) {
+  // 카메라 쪽으로 기울여 납작한 막대가 아니라 둥근 고리로 읽히게
+  const toC = new THREE.Vector3(camera.position.x - b.x, 0, camera.position.z - b.z).normalize();
+  const u = new THREE.Vector3(-toC.z, 0, toC.x), v = new THREE.Vector3(toC.x * Math.cos(0.55), Math.sin(0.55) + tilt, toC.z * Math.cos(0.55)).normalize();
+  const a0 = rand(0, 6.283), c = new THREE.Vector3(b.x, y, b.z), H = bH(b);
+  fx.slash({ c, u, v, R, a0, a1: a0 + 6.283, s: 0.45 + H * 0.022, min: 3.2, life: 0.34, sweep: 0.14, col: col.map((q) => q * 0.85), n: 160, delay });
+  fx.slash({ c, u, v, R: R * 0.9, a0: a0 + 0.4, a1: a0 + 6.283 * 0.8, s: 0.3 + H * 0.012, min: 2.4, life: 0.26, sweep: 0.14, col: col.map((q) => q * 0.4), n: 120, delay: delay + 0.03 });
+}
+function groundWave(x, z, R, col, k = 1, delay = 0) {
+  const gy = terrainH(x, z) + 0.7, n = Q.high ? 110 : 60;
+  for (const [sp, sz, kk] of [[R * 2.4, 1.0, 0.75], [R * 1.4, 0.7, 0.45]]) for (let i = 0; i < n; i++) { const a = (i / n) * 6.283; fx.spawn({ x: x + Math.cos(a), y: gy, z: z + Math.sin(a), vx: Math.cos(a) * sp, vy: 0.6, vz: Math.sin(a) * sp, s: sz * k, min: 3.2, life: 0.55, c: col.map((q) => q * kk), drag: 0.88, delay }); }
+  // 흙먼지처럼 솟구치는 어둠 조각 + 빛 부스러기
+  fx.darkBurst(x, gy, z, Q.high ? 30 : 16, 10 * k, 0.9 * k, 0.9, null, delay, 0.3);
+  for (let i = 0; i < (Q.high ? 36 : 18); i++) fx.spawn({ x: x + rand(-1, 1) * R * 0.4, y: gy, z: z + rand(-1, 1) * R * 0.4, vx: rand(-4, 4), vy: rand(10, 26), vz: rand(-4, 4), s: rand(0.25, 0.5), min: 2.4, life: rand(0.5, 0.9), c: col.map((q) => q * 0.7), g: -14, drag: 0.95, delay });
+  fx.flash(x, gy + 3, z, col, 1600 * k, 50 + R, 0.45, delay);
+}
+function hitAround(b, x, z, R, dmg, sp, up) {
+  let n = 0;
+  for (const d of demons.list) {
+    if (!d.alive || (d.type === 'bat' && d.alt > 14)) continue;
+    const dx = d.x - x, dz = d.z - z, dd = Math.hypot(dx, dz);
+    if (dd < R + d.size * 0.35) { damageDemon(d, dmg, b); knock(d, dx / (dd || 1), dz / (dd || 1), sp, up); n++; }
+  }
+  return n;
+}
+function moveUpdate(b, dt) {
+  const m = b.mv, H = bH(b), col = beastTint(b), hot = hotOf(col), base = bBase(b);
+  if (!(b.air >= 0)) b.air = 0;
+  m.t += dt;
+  const T = m.t, s = T / m.dur;
+  const once = (key, at) => T >= at && !m.done[key] && (m.done[key] = true);
+  b.move = 0; b.sp = 0; b.tl = 0; b.rl = 0; b.sq = 0;
+  if (m.k === 'spin') {
+    // 회전 베기: 몸을 두 바퀴 돌리며 살짝 떠올라 둘레를 고리처럼 두 번 벰
+    const e = smooth01(T / (m.dur * 0.8));
+    b.sp = -e * Math.PI * 4; b.air = Math.sin(Math.PI * clamp(s, 0, 1)) * (H * 0.18 + 1);
+    b.sq = T < 0.1 ? -0.22 * (T / 0.1) : 0.1 * Math.sin(Math.PI * s); b.tl = -0.12;
+    if (once('w', 0.05)) audio.swish(1.3);
+    for (const [i, at] of [[0, 0.16], [1, 0.42]]) if (once('h' + i, at)) {
+      const R = H * 0.7 + 6;
+      ringSlash(b, b.y + b.air + H * 0.38, R, (i ? -1 : 1) * 0.18, hot);
+      fx.flash(b.x, b.y + H * 0.5, b.z, col, 1300 + H * 30, 40 + H, 0.35);
+      hitAround(b, b.x, b.z, R + 1.5, base * 0.8, 16, i ? 9 : 4);
+      audio.swish(1.1); audio.hit(true); quake(0.22);
+    }
+  } else if (m.k === 'leap') {
+    // 도약 내려찍기: 웅크렸다 높이 뛰어 떼 한가운데로 내리꽂힘 → 충격파에 악귀들이 공중으로 튐
+    const pre = 0.16, fl = m.dur - pre - 0.2;
+    if (T < pre) { b.sq = -0.3 * (T / pre); b.tl = 0.15; }
+    else if (T < pre + fl) {
+      const u = (T - pre) / fl, e = smooth01(u);
+      b.x = m.x0 + (m.x1 - m.x0) * e; b.z = m.z0 + (m.z1 - m.z0) * e; b.air = 4 * m.peak * u * (1 - u);
+      b.tl = 0.5 - 1.2 * u; b.sq = 0.18 * Math.sin(Math.PI * u); b.move = 1;
+      if (once('j', pre)) { audio.swish(1.2); fx.darkBurst(m.x0, terrainH(m.x0, m.z0) + 0.5, m.z0, 12, 7, 0.7, 0.7, null, 0, 0.3); }
+      for (let i = 0; i < 3; i++) fx.spawn({ x: b.x + rand(-0.3, 0.3) * H, y: b.y + b.air + H * rand(0.2, 0.6), z: b.z + rand(-0.3, 0.3) * H, s: H * 0.22, min: 4, life: 0.3, c: col.map((q) => q * 0.3), drag: 1 });
+    } else {
+      b.air = 0; const k = (T - pre - fl) / 0.2; b.sq = -0.32 * (1 - k); b.tl = -0.3 * (1 - k);
+      if (once('land', pre + fl)) {
+        const R = 9 + H * 0.35;
+        groundWave(b.x, b.z, R, hot, 1.2);
+        hitAround(b, b.x, b.z, R, base * 1.3, 20, 15);
+        quake(0.55); hitStop(0.07); audio.slam(1.2); audio.hit(true);
+      }
+    }
+  } else if (m.k === 'rain') {
+    // 빛 조각 비: 몸을 젖혀 하늘로 빛을 쏘아 올리면, 빛 조각이 둘레 악귀들 위로 쏟아짐
+    if (T < 0.35) { const e = smooth01(T / 0.35); b.tl = 0.42 * e; b.air = 1.2 * e; b.sq = 0.12 * e; }
+    else { const e = smooth01((T - 0.35) / 0.4); b.tl = 0.42 * (1 - e); b.air = 1.2 * (1 - e); b.sq = 0.12 * (1 - e); }
+    if (once('cast', 0.3)) {
+      const top = new THREE.Vector3(b.x, b.y + H * 1.1, b.z);
+      for (let i = 0; i < 6; i++) fx.streak({ p0: top, p1: top.clone().add(new THREE.Vector3(rand(-3, 3), 10, rand(-3, 3))), p2: top.clone().add(new THREE.Vector3(rand(-6, 6), 25, rand(-6, 6))), p3: top.clone().add(new THREE.Vector3(rand(-8, 8), 45, rand(-8, 8))), life: 0.35, s: 0.9 + H * 0.02, min: 4, c: hot, n: 12, gap: 0.006, ease: 0, delay: i * 0.02 });
+      fx.spawn({ x: top.x, y: top.y, z: top.z, s: H * 0.9, min: 18, life: 0.3, c: hot.map((q) => q * 0.5), drag: 1 });
+      fx.flash(top.x, top.y, top.z, col, 1400, 50, 0.4);
+      audio.sparkle(); audio.swish(1);
+      const c0 = m.tgt.alive ? m.tgt : b;
+      const tg = demons.list.filter((d) => d.alive && !(d.type === 'bat' && d.alt > 14) && Math.hypot(d.x - c0.x, d.z - c0.z) < 26).sort((a, z) => Math.hypot(a.x - c0.x, a.z - c0.z) - Math.hypot(z.x - c0.x, z.z - c0.z)).slice(0, 14);
+      const pts = tg.map((d) => ({ d, x: d.x, z: d.z }));
+      for (let i = pts.length; i < 18; i++) { const a = rand(0, 6.283), r = rand(3, 18); pts.push({ d: null, x: c0.x + Math.cos(a) * r, z: c0.z + Math.sin(a) * r }); }
+      pts.forEach((q, i) => {
+        const delay = 0.25 + i * 0.045, gy = terrainH(q.x, q.z);
+        const end = new THREE.Vector3(q.x, gy + (q.d ? q.d.alt + q.d.size * 0.4 : 0.5), q.z), from = new THREE.Vector3(q.x + rand(-5, 5), gy + 55 + rand(0, 15), q.z + rand(-5, 5));
+        fx.streak({ p0: from, p1: from.clone().lerp(end, 0.33), p2: from.clone().lerp(end, 0.66), p3: end, life: 0.28, delay, s: 0.8 + H * 0.025, min: 4, c: hot, n: 26, gap: 0.0035, ease: 0 });
+        later(delay + 0.28, () => {
+          fx.spawn({ x: end.x, y: end.y, z: end.z, s: 3.2, min: 10, life: 0.22, c: hot.map((qq) => qq * 0.6), drag: 1 });
+          fx.burst(end.x, end.y, end.z, 10, hot, 8, 0.3, 0.5);
+          if (q.d && q.d.alive) damageDemon(q.d, base * 0.7, b);
+          if (i % 4 === 0) audio.hit(false);
+        });
+      });
+      later(0.6, () => quake(0.25));
+    }
+  } else if (m.k === 'thrust') {
+    // 일섬: 낮게 웅크렸다 한 줄로 꿰뚫고 지나감 → 잠깐 멈췄다 지나온 길 위 악귀들이 한꺼번에 베임
+    const pre = 0.16, ds = 0.13;
+    if (T < pre) { b.sq = -0.2 * (T / pre); b.tl = 0.2; b.x = m.x0 - m.ux * 1.5 * (T / pre); b.z = m.z0 - m.uz * 1.5 * (T / pre); }
+    else if (T < pre + ds) {
+      const e = (T - pre) / ds; b.x = m.x0 + m.ux * m.len * e; b.z = m.z0 + m.uz * m.len * e; b.tl = -0.38; b.sq = 0.15; b.move = 1;
+      if (once('go', pre)) audio.swish(1.6);
+      for (let i = 0; i < 4; i++) fx.spawn({ x: b.x + rand(-0.3, 0.3) * H, y: b.y + H * rand(0.2, 0.6), z: b.z + rand(-0.3, 0.3) * H, s: H * 0.25, min: 4, life: 0.35, c: col.map((q) => q * 0.35), drag: 1 });
+    } else {
+      const k = (T - pre - ds) / (m.dur - pre - ds); b.tl = -0.38 * (1 - k); b.x = m.x0 + m.ux * m.len; b.z = m.z0 + m.uz * m.len;
+      if (once('line', pre + ds)) {
+        // 지나온 자리에 남는 한 줄기 빛
+        const y = (x, z) => terrainH(x, z) + H * 0.42, N = 70;
+        for (let i = 0; i < N; i++) { const f = i / (N - 1), x = m.x0 + m.ux * m.len * f, z = m.z0 + m.uz * m.len * f, w = Math.sin(Math.PI * f) ** 0.5; fx.spawn({ x, y: y(x, z), z, s: (0.4 + H * 0.022) * w, min: 3, life: 0.5, c: hot, drag: 1, delay: f * 0.05 }); fx.spawn({ x, y: y(x, z), z, s: (1.1 + H * 0.05) * w, min: 4, life: 0.4, c: hot.map((q) => q * 0.15), drag: 1, delay: f * 0.05 }); }
+      }
+      if (once('cut', pre + ds + 0.1)) {
+        let hit = 0;
+        for (const d of demons.list) {
+          if (!d.alive || (d.type === 'bat' && d.alt > 14)) continue;
+          const px = d.x - m.x0, pz = d.z - m.z0, along = px * m.ux + pz * m.uz, side = px * -m.uz + pz * m.ux;
+          if (along > -2 && along < m.len + 2 && Math.abs(side) < 3 + d.size * 0.4 + H * 0.12) {
+            b.bigHit = true; damageDemon(d, base * 1.25, b); b.bigHit = false;
+            knock(d, -m.uz * Math.sign(side || 1), m.ux * Math.sign(side || 1), 14, 8); hit++;
+            fx.burst(d.x, d.y + d.size * 0.5, d.z, 16, hot, 12, 0.35, 0.5);
+          }
+        }
+        const mx = m.x0 + m.ux * m.len * 0.5, mz = m.z0 + m.uz * m.len * 0.5;
+        fx.flash(mx, terrainH(mx, mz) + H * 0.5, mz, col, 1800, 40 + m.len, 0.4);
+        hitStop(0.09); quake(hit ? 0.45 : 0.2); audio.clang(0.8); audio.hit(true);
+      }
+    }
+  } else if (m.k === 'launch') {
+    // 띄워 올려 공중 연타: 아래에서 위로 쳐올려 악귀를 띄우고, 따라 뛰어올라 두 번 베고, 땅으로 내리꽂음
+    const d = m.tgt;
+    if (!d.alive && T < 0.8) { m.t = m.dur; }
+    const camRr = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0), camUu = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+    const P = new THREE.Vector3(d.x, d.y + d.alt + d.size * 0.5, d.z);
+    if (T < 0.15) { b.sq = -0.25 * (T / 0.15); b.tl = 0.1; }
+    if (once('up', 0.15)) {
+      damageDemon(d, base * 0.5, b); d.vy = 24; d.kbx = d.kbz = 0; d.stun = Math.max(d.stun, 1.4);
+      fx.slash({ c: P.clone().addScaledVector(camRr, -H * 0.2), u: camRr, v: camUu, R: H * 0.5 + 2, a0: -1.4, a1: 1.3, s: 0.6 + H * 0.035, min: 4, life: 0.4, sweep: 0.1, col: hot, n: 70 });
+      audio.swish(1.3); audio.hit(true); quake(0.2);
+    }
+    if (T > 0.15 && T < 0.86) { b.air += (Math.max(0, d.alt - H * 0.25) - b.air) * Math.min(1, dt * 9); b.tl = 0.25; b.sq = 0.12; }
+    for (const [i, at] of [[0, 0.5], [1, 0.66]]) if (once('h' + i, at) && d.alive) {
+      const mm = i ? 0.8 : -0.8;
+      const rad = new THREE.Vector3().addScaledVector(camRr, Math.cos(mm)).addScaledVector(camUu, Math.sin(mm)), R = H * 0.45 + 2;
+      fx.slash({ c: P.clone().addScaledVector(rad, -R), u: camRr, v: camUu, R, a0: mm - 1, a1: mm + 1, s: 0.55 + H * 0.035, min: 4, life: 0.36, sweep: 0.08, col: hot, n: 60 });
+      damageDemon(d, base * 0.45, b); d.vy = Math.max(d.vy, 5); d.kbx = d.kbz = 0;
+      audio.swish(1); audio.hit(false); hitStop(0.035);
+    }
+    if (once('slam', 0.84) && d.alive) {
+      fx.slash({ c: P.clone().addScaledVector(camUu, H * 0.3), u: camUu, v: camRr, R: H * 0.6 + 3, a0: 0.3, a1: -2.2, s: 0.75 + H * 0.04, min: 4.5, life: 0.42, sweep: 0.1, col: hot, n: 80 });
+      b.bigHit = true; damageDemon(d, base * 0.9, b); b.bigHit = false; d.vy = -46; d.kbx = d.kbz = 0;
+      audio.swish(1.4);
+      later(0.14, () => { groundWave(d.x, d.z, 6 + d.size, hot, 0.8); hitAround(b, d.x, d.z, 7, base * 0.4, 14, 8); quake(0.45); hitStop(0.06); audio.slam(1); });
+    }
+    if (T >= 0.86) { b.air = Math.max(0, b.air - dt * 40); b.tl = -0.35; }
+  }
+  b.yaw = m.k === 'launch' && m.tgt.alive ? Math.atan2(-(m.tgt.z - b.z), m.tgt.x - b.x) : b.yaw;
+  if (m.t >= m.dur) { b.mv = null; b.vyA = b.air > 0 ? -4 : 0; b.cd = Math.max(b.cd, 0.25); }
+}
+// 기술이 아닐 때의 몸짓: 공격하며 몸을 숙여 덤벼듦, 맞으면 젖혀짐, 밀려나면 땅을 긁으며 미끄러짐, 뜬 몸은 떨어짐
+function beastPose(b, dt) {
+  if (!(b.air >= 0)) b.air = 0;
+  if (b.air > 0 || b.vyA) {
+    b.vyA = (b.vyA || 0) - 48 * dt; b.air = Math.max(0, (b.air || 0) + b.vyA * dt);
+    if (b.air <= 0) { if (b.vyA < -14) fx.darkBurst(b.x, b.y + 0.3, b.z, 10, 6, 0.8, 0.6, null, 0, 0.3); b.vyA = 0; }
+  }
+  if (b.slide) {
+    b.x += b.slide[0] * dt; b.z += b.slide[1] * dt; const k = Math.pow(0.015, dt); b.slide[0] *= k; b.slide[1] *= k;
+    if (Math.random() < 0.6) fx.dark({ x: b.x + rand(-1, 1), y: b.y + 0.4, z: b.z + rand(-1, 1), vx: rand(-2, 2), vy: rand(1, 3), vz: rand(-2, 2), s: 0.8, life: 0.6, a: 0.5, e: 0, grow: 1.5 });
+    if (Math.abs(b.slide[0]) + Math.abs(b.slide[1]) < 0.5) b.slide = null;
+  }
+  const a = b.atkT || 0, ph = 1 - a;
+  b.tl = a > 0 ? (ph < 0.15 ? 0.14 * (ph / 0.15) : -0.36 * Math.sin(Math.PI * clamp((ph - 0.15) / 0.75, 0, 1))) : 0;
+  b.tl += 0.22 * (b.hurt || 0);
+  b.sq = a > 0 ? 0.08 * Math.sin(Math.PI * ph) : 0; b.sp = 0; b.rl = 0;
+}
+
+// ---------- 네임드 악귀(검귀·그믐 거인·밤의 군주)와의 맞대결: 애니처럼
+//   힘겨루기(칼을 맞대고 밀고 밀리다 한쪽이 튕겨 나감) / 칼싸움(번갈아 베고 막으며 서로 돌다 마지막 한 칼) / 공중전(쳐올려 공중에서 주고받다 내리꽂음)
+function startDuel(b, d) {
+  const st = STYLE[b.con.body] || 'beam';
+  const k = b.forceDuel || (st === 'blade' && Math.random() < 0.5 ? 'swords' : pick(['clash', 'swords', 'air']));
+  const dx = d.x - b.x, dz = d.z - b.z, L = Math.hypot(dx, dz) || 1;
+  const du = { b, d, k, t: 0, ang: Math.atan2(dz, dx), mx: (b.x + d.x) / 2, mz: (b.z + d.z) / 2, done: {}, off: 0, win: b.forceWin ?? Math.random() < (d.T.boss ? 0.62 : 0.78) };
+  du.dur = k === 'clash' ? 2.15 : k === 'swords' ? 2.35 : 2.5;
+  b.duel = d.duel = du; (G.duels ||= []).push(du);
+  d.kbx = d.kbz = 0; d.vy = 0; b.mv = null; b.dash = 0; b.charge = 0; b.slide = null;
+  audio.swish(1.2);
+}
+function endDuel(du) {
+  du.over = true;
+  const { b, d } = du;
+  b.duel = null; d.duel = null; d.clash = 0;
+  b.duelCd = rand(4, 6.5); d.duelCd = rand(2.5, 4); b.cd = Math.max(b.cd, 0.4);
+  if (b.air > 0) b.vyA = Math.min(b.vyA || 0, -2);
+  if (d.alive && d.alt > 0) d.vy = Math.min(d.vy || 0, -2);
+}
+function duelSparks(x, y, z, col, n, sp = 14) {
+  for (let i = 0; i < n; i++) { const a = rand(0, 6.283), e = rand(-0.4, 1); fx.spawn({ x, y, z, vx: Math.cos(a) * sp * rand(0.4, 1), vy: e * sp * 0.8, vz: Math.sin(a) * sp * rand(0.4, 1), s: rand(0.2, 0.45), min: 2.6, life: rand(0.25, 0.55), c: i % 3 ? col : [1.4, 1.3, 1.1], g: -18, drag: 0.9 }); }
+  for (let i = 0; i < n * 0.4; i++) fx.dark({ x, y, z, vx: rand(-1, 1) * sp * 0.6, vy: rand(0, 1) * sp * 0.5, vz: rand(-1, 1) * sp * 0.6, s: rand(0.3, 0.6), life: rand(0.3, 0.6), a: 0.85, e: 0.9, r: 1, grow: 1.2, drag: 0.88 });
+}
+function duelHit(du, x, y, z, k = 1) {
+  const col = hotOf(beastTint(du.b), 1.5);
+  duelSparks(x, y, z, col, Math.round((Q.high ? 34 : 18) * k), 12 + 8 * k);
+  fx.spawn({ x, y, z, s: 2.4 * k + 1, min: 14, life: 0.16, c: [1.5, 1.4, 1.25], drag: 1 });
+  fx.spawn({ x, y, z, s: 6 * k + 2, min: 20, life: 0.22, c: col.map((q) => q * 0.35), drag: 1 });
+  fx.flash(x, y, z, [1, 0.75, 0.55], 900 * k + 400, 30 + 10 * k, 0.22);
+  audio.clang(k);
+}
+function duelUpdate(dt) {
+  if (!G.duels || !G.duels.length) return;
+  camR.setFromMatrixColumn(camera.matrixWorld, 0); camU.setFromMatrixColumn(camera.matrixWorld, 1);
+  for (const du of G.duels) {
+    const { b, d } = du;
+    if (du.over) continue;
+    if (!b.alive || !d.alive || du.t >= du.dur) { endDuel(du); continue; }
+    du.t += dt; if (!(b.air >= 0)) b.air = 0;
+    const T = du.t, H = bH(b), boss = !!d.T.boss, col = beastTint(b), hot = hotOf(col), base = bBase(b);
+    const once = (key, at) => T >= at && !du.done[key] && (du.done[key] = true);
+    if (du.k === 'swords') du.ang += dt * 0.55 * (du.win ? 1 : -1); // 칼을 맞대며 서로 원을 그리며 돎
+    const ux = Math.cos(du.ang), uz = Math.sin(du.ang);
+    const gb = H * 0.26 + 0.8, gd = d.size * (boss ? 0.3 : 0.34) + 0.6;
+    const place = (off, kb = 14, kd = 14) => {
+      const cx = du.mx + ux * off, cz = du.mz + uz * off;
+      b.x += (cx - ux * gb - b.x) * Math.min(1, dt * kb); b.z += (cz - uz * gb - b.z) * Math.min(1, dt * kb);
+      d.x += (cx + ux * gd - d.x) * Math.min(1, dt * kd); d.z += (cz + uz * gd - d.z) * Math.min(1, dt * kd);
+    };
+    b.yaw = Math.atan2(-uz, ux); d.yaw = Math.atan2(uz, -ux);
+    b.move = 0; b.sp = 0; b.rl = 0; b.sq = 0; b.tl = 0;
+    const cP = (h) => new THREE.Vector3(du.mx + ux * du.off, terrainH(du.mx, du.mz) + h, du.mz + uz * du.off);
+    const hy = Math.min(H * 0.5, d.size * (boss ? 0.6 : 0.7));
+    const lose = (k) => { b.slide = [-ux * 26 * k, -uz * 26 * k]; b.hp -= d.T.dmg * 1.6 * k; b.hurt = 1; if (b.hp <= 0) dismiss(b, false); };
+    const winHit = (k) => { b.bigHit = true; damageDemon(d, base * 2.4 * k, b); b.bigHit = false; d.kbx = ux * (boss ? 14 : 30); d.kbz = uz * (boss ? 14 : 30); if (!boss) d.vy = 9; d.stun = Math.max(d.stun, 0.7); };
+    if (du.k === 'clash') {
+      // 힘겨루기
+      const g = H * 0.35 + 1.5;
+      if (T < 1.65) du.off = T < 0.2 ? 0 : g * (0.16 * Math.sin(T * 5.5) + 0.07 * Math.sin(T * 17)) * Math.min(1, (T - 0.2) * 3);
+      else du.off = (du.win ? 1 : -1) * g * 0.9 * smooth01((T - 1.65) / 0.18);
+      if (T < 1.85) place(du.off, T < 0.2 ? 10 : 30, T < 0.2 ? 10 : 30);
+      if (T < 1.85) { d.clash = 1; b.tl = -0.36 + 0.05 * Math.sin(T * 31); b.rl = 0.05 * Math.sin(T * 23); b.sq = -0.08; b.move = 0.3; }
+      else d.clash = 0;
+      if (once('meet', 0.2)) { const p = cP(hy); duelHit(du, p.x, p.y, p.z, 1.3); quake(0.35); hitStop(0.07); audio.grind(1.45); }
+      if (T > 0.2 && T < 1.8) {
+        const p = cP(hy); const n = dt * (Q.high ? 110 : 55);
+        duelSparks(p.x, p.y, p.z, hot, n, 11);
+        // 맞댄 칼날 사이에서 금빛과 핏빛이 엉겨 타오름
+        fx.spawn({ x: p.x, y: p.y, z: p.z, s: 1.4 + Math.random() * 0.8, min: 10, life: 0.08, c: [1.4, 1.2, 0.9], drag: 1 });
+        fx.spawn({ x: p.x, y: p.y, z: p.z, s: 4 + Math.random() * 2, min: 14, life: 0.1, c: hot.map((q) => q * 0.3), drag: 1 });
+        if (Math.random() < 0.5) fx.dark({ x: p.x + ux * 0.6, y: p.y, z: p.z + uz * 0.6, vx: ux * 3, vy: rand(1, 3), vz: uz * 3, s: 1.2, life: 0.35, a: 0.9, e: 1.4, r: 1, grow: 1.4, drag: 0.9 });
+        if (Math.random() < dt * 8) fx.flash(p.x, p.y, p.z, [1, 0.7, 0.5], 500, 22, 0.1);
+        if (Math.random() < dt * 14) fx.spawn({ x: b.x + rand(-1, 1) * H * 0.3, y: terrainH(b.x, b.z) + 0.3, z: b.z + rand(-1, 1) * H * 0.3, vx: -ux * rand(3, 7), vy: rand(1, 3), vz: -uz * rand(3, 7), s: 0.6, min: 2, life: 0.5, c: col.map((q) => q * 0.4), drag: 0.9 });
+      }
+      if (once('end', 1.83)) {
+        const p = cP(hy);
+        duelHit(du, p.x, p.y, p.z, 2); quake(0.65); hitStop(0.11);
+        if (du.win) { winHit(1); bigFx(b, d); } else { lose(1); fx.redSlash({ c: new THREE.Vector3(b.x, b.y + H * 0.5, b.z), u: camR, v: camU, R: H * 0.55, a0: 2.4, a1: -0.8, s: 1.6, life: 0.5, n: 60 }); }
+      }
+    } else if (du.k === 'swords') {
+      // 칼싸움: 악귀·신수가 번갈아 베고 막음 (공격하는 쪽이 밀고 들어가 막는 쪽이 뒤로 밀림), 마지막 한 칼
+      const E = [0.25, 0.55, 0.85, 1.15, 1.45];
+      const g = H * 0.3 + 1.2;
+      E.forEach((at, i) => {
+        const demonAtk = i % 2 === 0;
+        if (demonAtk && once('wind' + i, at - 0.16)) d.swing = 0;
+        if (!demonAtk && once('wind' + i, at - 0.06)) { b.atkT = 1; audio.swish(0.9); }
+        if (once('x' + i, at)) {
+          du.off += (demonAtk ? -1 : 1) * g * 0.28;
+          const p = cP(hy);
+          duelHit(du, p.x, p.y, p.z, 1); quake(0.14); hitStop(0.03);
+          const side = Math.sign(ux * camR.x + uz * camR.z) || 1, mm = (i % 4 < 2 ? 1 : -1) * 0.7;
+          if (demonAtk) fx.redSlash({ c: p.clone().addScaledVector(camR, side * hy * 0.6), u: camR.clone().multiplyScalar(-side), v: camU, R: hy * 0.9 + 1, a0: 2.2 * Math.sign(mm), a1: -0.8 * Math.sign(mm), s: 1.1, life: 0.38, n: 40 });
+          else fx.slash({ c: p.clone().addScaledVector(camR, -side * hy * 0.6), u: camR.clone().multiplyScalar(side), v: camU, R: hy * 0.9 + 1, a0: 2.1 * Math.sign(mm), a1: -0.75 * Math.sign(mm), s: 0.9 + H * 0.05, min: 4.5, life: 0.36, sweep: 0.1, col: hot, n: 70 });
+        }
+      });
+      if (T < 1.7) { place(du.off, 18, 18); b.tl = b.atkT > 0 ? -0.3 * Math.sin(Math.PI * (1 - b.atkT)) : 0.05; b.move = 0.5; }
+      if (once('windF', 1.62)) { if (du.win) { b.atkT = 1; audio.swish(1.5); } else d.swing = 0; }
+      if (T >= 1.7 && T < 1.9) { place(du.off + (du.win ? 1 : -1) * g * 0.3, 20, 20); b.tl = du.win ? -0.45 : 0.25; }
+      if (once('fin', 1.8)) {
+        const p = cP(hy); duelHit(du, p.x, p.y, p.z, 1.8); quake(0.55); hitStop(0.1);
+        if (du.win) { winHit(1.1); bigFx(b, d); } else { lose(1.1); fx.redSlash({ c: new THREE.Vector3(b.x, b.y + H * 0.5, b.z), u: camR, v: camU, R: H * 0.6, a0: 2.5, a1: -0.9, s: 1.8, life: 0.5, n: 70 }); }
+      }
+    } else {
+      // 공중전
+      const hA = boss ? d.size * 0.72 : 9 + H * 0.3;
+      const g = H * 0.3 + 1.2;
+      if (T < 0.22) { b.sq = -0.28 * (T / 0.22); b.tl = 0.12; place(0, 10, 10); }
+      if (once('up', 0.22)) {
+        const p = cP(hy); duelHit(du, p.x, p.y, p.z, 1.2); audio.swish(1.4); quake(0.3);
+        fx.slash({ c: p.clone().addScaledVector(camR, -H * 0.15), u: camR, v: camU, R: H * 0.5 + 2, a0: -1.4, a1: 1.3, s: 1 + H * 0.06, min: 5, life: 0.4, sweep: 0.1, col: hot, n: 70 });
+        if (boss) d.swing = 0;
+      }
+      if (T >= 0.22 && T < 1.62) {
+        const e = smooth01((T - 0.22) / 0.4), bob = Math.sin(T * 6) * 0.6;
+        if (!boss) d.alt = hA * e + bob;
+        b.air = (boss ? hA - H * 0.35 : hA - H * 0.2) * e + bob; b.tl = 0.15; b.sq = 0.1;
+        du.off = g * 0.25 * Math.sin(T * 4.2);
+        place(du.off, 12, 12);
+      }
+      [[0.75, false], [1.0, true], [1.25, false]].forEach(([at, dem], i) => {
+        if (dem && once('w' + i, at - 0.16)) d.swing = 0;
+        if (!dem && once('w' + i, at - 0.05)) b.atkT = 1;
+        if (once('a' + i, at)) {
+          const p = cP(hy + (boss ? 0 : d.alt)); duelHit(du, p.x, p.y, p.z, 1.1); hitStop(0.03); quake(0.15);
+          const side = Math.sign(ux * camR.x + uz * camR.z) || 1;
+          if (dem) fx.redSlash({ c: p.clone().addScaledVector(camR, side * 2.5), u: camR.clone().multiplyScalar(-side), v: camU, R: 4 + hy * 0.5, a0: 2.2, a1: -0.8, s: 1.1, life: 0.36, n: 40 });
+          else fx.slash({ c: p.clone().addScaledVector(camR, -side * 2.5), u: camR.clone().multiplyScalar(side), v: camU, R: 4 + hy * 0.5, a0: -2.1, a1: 0.8, s: 0.9 + H * 0.05, min: 4.5, life: 0.36, sweep: 0.1, col: hot, n: 70 });
+        }
+      });
+      if (T >= 1.45 && T < 1.62) b.tl = -6.283 * smooth01((T - 1.45) / 0.17); // 공중제비
+      if (once('down', 1.62)) {
+        audio.swish(1.6);
+        const p = cP(hy + (boss ? 0 : d.alt));
+        if (du.win) fx.slash({ c: p.clone().addScaledVector(camU, H * 0.35), u: camU, v: camR, R: H * 0.65 + 3, a0: 0.3, a1: -2.3, s: 1.3 + H * 0.07, min: 6, life: 0.45, sweep: 0.1, col: hot, n: 90 });
+        else fx.redSlash({ c: new THREE.Vector3(b.x, b.y + b.air + H * 0.6, b.z), u: camU, v: camR, R: H * 0.6, a0: 0.3, a1: -2.3, s: 1.8, life: 0.45, n: 60 });
+        duelHit(du, p.x, p.y, p.z, 1.5); hitStop(0.06);
+      }
+      if (T >= 1.62) {
+        const e = smooth01((T - 1.62) / 0.18);
+        if (du.win) { if (!boss) d.alt = Math.max(0, hA * (1 - e)); b.air = Math.max(0, b.air - dt * (T < 1.85 ? 30 : 45)); b.tl = -0.4; }
+        else { b.air = Math.max(0, b.air * (1 - e)); if (!boss) d.alt = Math.max(0, d.alt - dt * 20); b.tl = 0.4; }
+      }
+      if (once('impact', 1.8)) {
+        const tx = du.win ? d.x : b.x, tz = du.win ? d.z : b.z;
+        groundWave(tx, tz, du.win ? 7 + d.size * 0.6 : 6 + H * 0.3, du.win ? hot : [1, 0.35, 0.3], 1.3);
+        quake(0.75); hitStop(0.1); audio.slam(1.5);
+        if (du.win) { b.bigHit = true; damageDemon(d, base * 2.6, b); b.bigHit = false; d.stun = Math.max(d.stun, 1.1); hitAround(b, d.x, d.z, 6 + d.size * 0.4, base * 0.5, 16, 10); }
+        else lose(1.2);
+      }
+    }
+  }
+  G.duels = G.duels.filter((du) => !du.over);
+}
 function combatUpdate(dt) {
   const living = G.beasts.filter((b) => b.alive);
   // 조합
@@ -873,7 +1241,10 @@ function combatUpdate(dt) {
     if (b.born < b.landAt) continue;
     b.hurt = Math.max(0, b.hurt - dt * 2);
     b.cd -= dt; b.abil -= dt; b.atkT = Math.max(0, b.atkT - dt * 2.2);
+    b.mvCd = (b.mvCd ?? 1.2) - dt; b.duelCd = (b.duelCd || 0) - dt;
     const c = b.con;
+    if (b.duel) { b.y = terrainH(b.x, b.z); continue; } // 맞대결 중 (duelUpdate가 몸을 움직임)
+    if (b.mv) { moveUpdate(b, dt); const r0 = Math.hypot(b.x, b.z); if (r0 > 160) { b.x *= 160 / r0; b.z *= 160 / r0; } if (r0 < 24) { b.x *= 24 / r0; b.z *= 24 / r0; } b.y = terrainH(b.x, b.z); continue; }
     // 능력
     if (c.ability === 'heal' && b.abil <= 0) { b.abil = 1; for (const o of living) if (Math.hypot(o.x - b.x, o.z - b.z) < 26) o.hp = Math.min(o.maxHp, o.hp + o.maxHp * 0.025); }
     let t = b.target && b.target.alive && !(b.target.type === 'bat' && b.target.alt > 14) ? b.target : null;
@@ -893,6 +1264,9 @@ function combatUpdate(dt) {
       const reach = c.range * (b.body.scaleK) + t.size * 0.4;
       if (dist > reach) { mx = dx; mz = dz; spd *= 1.5; }
       b.yaw = Math.atan2(-dz, dx);
+      // 네임드 악귀와 붙으면 맞대결, 떼에 둘러싸이면 광역기
+      if (dist <= reach + 2 && t.T.named && !t.duel && (t.duelCd || 0) <= 0 && b.duelCd <= 0 && t.alt < 3 && c.ability !== 'decoy') { startDuel(b, t); b.y = terrainH(b.x, b.z); continue; }
+      if (b.mvCd <= 0 && dist <= reach + 12 && c.ability !== 'decoy' && pickMove(b, t, dist)) { b.y = terrainH(b.x, b.z); continue; }
       if (dist <= reach + 0.5 && b.cd <= 0) {
         b.cd = c.atkInterval; b.atkT = 1;
         // 네 번째 공격마다 크게 한 방 (큰 반달·충격파·멈칫)
@@ -914,6 +1288,7 @@ function combatUpdate(dt) {
           damageDemon(t, dmg, b);
         } else { damageDemon(t, dmg * (c.body === 'twins' ? 0.6 : 1), b); if (c.body === 'twins') setTimeout(() => damageDemon(t, dmg * 0.6, b), 250); audio.hit(false); }
         if (b.bigHit) audio.hit(true);
+        if (b.combo % 4 === 3 && !t.T.boss && t.type !== 'bat' && t.alive) { t.vy = Math.max(t.vy || 0, 15); b.vyA = 9; } // 세 번째는 쳐올림
         b.bigHit = false;
       }
       if (c.ability === 'stomp' && b.abil <= 0 && dist < 12) {
@@ -962,14 +1337,17 @@ function combatUpdate(dt) {
     const r = Math.hypot(b.x, b.z);
     if (r > 160) { b.x *= 160 / r; b.z *= 160 / r; }
     if (r < 26) { b.x *= 26 / r; b.z *= 26 / r; }
+    beastPose(b, dt);
     b.y = terrainH(b.x, b.z);
   }
+  duelUpdate(dt);
   // 악귀
   const hare = living.find((b) => b.con.ability === 'decoy' && b.born > b.landAt);
   let danger = 0;
   for (const d of demons.list) {
     if (!d.alive) { d.dead += dt * 0.9; continue; }
-    d.spawnT += dt; d.hitFlash = Math.max(0, d.hitFlash - dt); d.atkCd -= dt;
+    d.spawnT += dt; d.hitFlash = Math.max(0, d.hitFlash - dt); d.atkCd -= dt; d.duelCd = (d.duelCd || 0) - dt;
+    if (d.duel) { d.y = terrainH(d.x, d.z); continue; }
     // 얻어맞아 밀려남·공중에 떴다 떨어짐
     if (d.kbx || d.kbz) {
       d.x += d.kbx * dt; d.z += d.kbz * dt; const k = Math.pow(0.006, dt); d.kbx *= k; d.kbz *= k;
@@ -1004,7 +1382,7 @@ function combatUpdate(dt) {
     // 목표: 토끼 미끼 > 가까운 신수 > 언덕 꼭대기
     let tgt = null;
     if (hare && Math.hypot(hare.x - d.x, hare.z - d.z) < 38) tgt = hare;
-    else { let bd = 13 + d.size * 0.5; for (const b of living) { if (b.born < b.landAt) continue; const dd = Math.hypot(b.x - d.x, b.z - d.z); if (dd < bd) { bd = dd; tgt = b; } } }
+    else { let bd = 24 + d.size * 0.5; for (const b of living) { if (b.born < b.landAt) continue; const dd = Math.hypot(b.x - d.x, b.z - d.z); if (dd < bd) { bd = dd; tgt = b; } } }
     d.target = tgt;
     let tx = 0, tz = 0;
     if (tgt) {
@@ -1043,7 +1421,7 @@ function combatUpdate(dt) {
     if (d.type === 'lord') { d.eatT = (d.eatT || 0) + dt; if (d.eatT > 6) { d.eatT = 0; eatStar(d); } }
     if (rC < 6) {
       // 언덕에 닿은 악귀는 언덕의 빛을 깎고 흩어짐
-      const cost = { crawler: 4, wolf: 4, wraith: 14, giant: 45, lord: 100 }[d.type] || 6;
+      const cost = { crawler: 2.5, wolf: 2.5, wraith: 12, giant: 45, lord: 100 }[d.type] || 6; // 5차: 떼가 많아진 만큼 잔챙이 하나가 깎는 빛은 줄임
       G.hill = Math.max(0, G.hill - cost); G.hillHit = 1; G.hillLost = (G.hillLost || 0) + cost;
       fx.darkBurst(d.x * 0.5, terrainH(d.x * 0.5, d.z * 0.5) + 1.5, d.z * 0.5, d.T.boss ? 120 : 26, 6 + d.size, d.size * 0.5, 1.2, null, 0, 0.3);
       d.alive = false; d.dead = 0;
@@ -1293,9 +1671,9 @@ function step(rawDt, doRender) {
     b.body.form = clamp(formT / 1.3, 0, 1);
     b.body.dissolve = b.alive ? 0 : clamp(b.dissolveT / 2.2, 0, 1);
     const alpha = b.alive ? clamp(formT * 2, 0, 1) : 1 - clamp(b.dissolveT / 2.2, 0, 1);
-    b.body.update(cdt, T, { pos: new THREE.Vector3(b.x, b.y, b.z), yaw: b.yaw, move: b.move, atk: b.atkT, hp: b.hp / b.maxHp, alpha: formT < 0 ? 0 : alpha, hurt: b.hurt, cam: camera.position, vp: VP });
+    b.body.update(cdt, T, { pos: new THREE.Vector3(b.x, b.y, b.z), air: b.air || 0, tilt: b.tl || 0, spin: b.sp || 0, roll: b.rl || 0, sq: b.sq || 0, yaw: b.yaw, move: b.move, atk: b.atkT, hp: b.hp / b.maxHp, alpha: formT < 0 ? 0 : alpha, hurt: b.hurt, cam: camera.position, vp: VP });
   }
-  demons.lights = G.beasts.filter((b) => b.alive && b.born > b.landAt).map((b) => { const H = b.con.size * b.body.scaleK; return { x: b.x, y: b.y + H * 0.45, z: b.z, r: H * 0.7 }; });
+  demons.lights = G.beasts.filter((b) => b.alive && b.born > b.landAt).map((b) => { const H = b.con.size * b.body.scaleK; return { x: b.x, y: b.y + (b.air || 0) + H * 0.45, z: b.z, r: H * 0.7 }; });
   demons.update(cdt, T, camera);
   fx.update(cdt);
   // 삼각 결계 표시
@@ -1523,7 +1901,7 @@ if (DEV.has('dev')) {
     }
     if (DEV.has('step')) G.fixedDt = +DEV.get('step');
     if (DEV.has('relic')) offerRelic(() => {});
-    window.__dbg = { world, terrainH, demons, G, camera, sky, S, STARS, conById, fx, attackFx, damageDemon, step, summon, view, GRADE_VIS, bloom, LINK, startLink, moveLink, updateScreen, scr, drag: (d) => { drag = d; } };
+    window.__dbg = { pickMove, startDuel, world, terrainH, demons, G, camera, sky, S, STARS, conById, fx, attackFx, damageDemon, step, summon, view, GRADE_VIS, bloom, LINK, startLink, moveLink, updateScreen, scr, drag: (d) => { drag = d; } };
     if (DEV.has('hidehud')) document.querySelectorAll('#hint,#label,#banner,#clock,#hud,#compass,#hill,#skip,#shards,#titleText,#title,.edge').forEach((e) => (e.style.display = 'none'));
   }, 200);
 }

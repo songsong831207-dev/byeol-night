@@ -72,6 +72,7 @@ export class Audio {
     const out = C.createGain(); out.gain.value = 0;
     out.gain.setValueAtTime(0, t0); out.gain.linearRampToValueAtTime(vol, t0 + 0.005); out.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     for (const [m, a] of [[1, 1], [2.76, 0.35], [5.4, 0.12]]) {
+      if (freq * m > 16000) continue; // 들리지 않는 높은 배음은 뺌
       const o = C.createOscillator(); o.type = 'sine'; o.frequency.value = freq * m;
       const g = C.createGain(); g.gain.value = a; o.connect(g).connect(out); o.start(t0); o.stop(t0 + dur + 0.1);
     }
@@ -138,6 +139,47 @@ export class Audio {
     this._noise(t + T0 + 0.02, 2.2, 900, 200, 0.12, 'lowpass', 0.5, this.verb);
     this._bell(1046.5, t + T0, 0.16, 3); this._bell(1568, t + T0 + 0.03, 0.1, 3);
     this.chord(power, T0);
+  }
+  // 칼과 칼(빛과 어둠)이 맞부딪치는 '깡': 짧은 금속성 울림 + 날카로운 잡음
+  clang(k = 1, delay = 0) {
+    if (!this.ok) return;
+    const C = this.ctx, t = C.currentTime + delay, L = this._lim();
+    this._noise(t, 0.09, 7000, 3000, 0.28 * k, 'highpass', 0.8, L);
+    for (const [f, v, d] of [[1870, 0.07, 0.9], [2650, 0.05, 0.7], [3420, 0.035, 0.5], [1240, 0.05, 1.1]]) {
+      const o = C.createOscillator(); o.type = 'sine'; o.frequency.value = f * (0.97 + Math.random() * 0.06);
+      const g = C.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v * k, t + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+      o.connect(g); g.connect(L); g.connect(this.verb); o.start(t); o.stop(t + d + 0.05);
+    }
+    const b = C.createOscillator(); b.type = 'triangle'; b.frequency.setValueAtTime(180, t); b.frequency.exponentialRampToValueAtTime(60, t + 0.15);
+    const bg = C.createGain(); bg.gain.setValueAtTime(0.0001, t); bg.gain.exponentialRampToValueAtTime(0.2 * k, t + 0.004); bg.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+    b.connect(bg).connect(L); b.start(t); b.stop(t + 0.2);
+  }
+  // 힘겨루기: 맞댄 칼이 긁히며 떨리는 소리
+  grind(dur) {
+    if (!this.ok) return;
+    const C = this.ctx, t = C.currentTime, L = this._lim();
+    const g = this._noise(t, dur, 2600, 1800, 0.09, 'bandpass', 6, L); void g;
+    const o = C.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(70, t); o.frequency.linearRampToValueAtTime(95, t + dur);
+    const lfo = C.createOscillator(); lfo.frequency.value = 23; const lg = C.createGain(); lg.gain.value = 0.03; lfo.connect(lg);
+    const og = C.createGain(); og.gain.setValueAtTime(0.0001, t); og.gain.exponentialRampToValueAtTime(0.05, t + 0.2); og.gain.setValueAtTime(0.05, t + dur - 0.1); og.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    lg.connect(og.gain); const lp = C.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 600;
+    o.connect(lp).connect(og).connect(L); o.start(t); lfo.start(t); o.stop(t + dur + 0.05); lfo.stop(t + dur + 0.05);
+  }
+  // 땅을 내려찍는 쿵 (광역 공격·공중전 마무리)
+  slam(k = 1, delay = 0) {
+    if (!this.ok) return;
+    const C = this.ctx, t = C.currentTime + delay, L = this._lim();
+    const b = C.createOscillator(); b.type = 'sine'; b.frequency.setValueAtTime(95, t); b.frequency.exponentialRampToValueAtTime(32, t + 0.6);
+    const bg = C.createGain(); bg.gain.setValueAtTime(0.0001, t); bg.gain.exponentialRampToValueAtTime(0.5 * k, t + 0.008); bg.gain.exponentialRampToValueAtTime(0.0001, t + 0.8);
+    b.connect(bg).connect(L); b.start(t); b.stop(t + 0.85);
+    this._noise(t, 0.1, 3500, 1200, 0.25 * k, 'highpass', 0.7, L);
+    this._noise(t, 0.9, 900, 100, 0.25 * k, 'lowpass', 0.6, L);
+  }
+  // 휘두르는 바람 소리 (빠르게 긋는 '휙')
+  swish(k = 1, delay = 0) {
+    if (!this.ok) return;
+    const t = this.ctx.currentTime + delay;
+    this._noise(t, 0.22, 1200, 5000, 0.12 * k, 'bandpass', 1.5, this._lim());
   }
   polaris() { if (this.ok) this._bell(392, this.ctx.currentTime, 0.35, 4.5); }
   chord(power, delay = 0) {
