@@ -97,6 +97,91 @@ function broadleaf(rnd) {
   return g;
 }
 
+// 가문비 가지 한 줄기 그림 (투명 배경 위 바늘잎 다발): 나무를 이 가지 판 수십 장으로 엮어 실루엣이 사진처럼 들쭉날쭉하게
+let BRANCH_TEX = null;
+function branchTexture() {
+  if (BRANCH_TEX) return BRANCH_TEX;
+  const W = 256, H = 128, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d'); const rnd = mulberry(77);
+  const needle = (x, y, a, L, c) => { g.strokeStyle = c; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * L, y + Math.sin(a) * L); g.stroke(); };
+  const twig = (x0, y0, ang, len, depth) => {
+    const steps = Math.round(len / 3);
+    let x = x0, y = y0;
+    for (let i = 0; i < steps; i++) {
+      const k = i / steps;
+      x += Math.cos(ang) * 3; y += Math.sin(ang) * 3; ang += (rnd() - 0.5) * 0.12;
+      const L = (depth ? 9 : 13) * (1 - k * 0.55) * (0.7 + rnd() * 0.5);
+      for (const sd of [-1, 1]) {
+        const v = 30 + rnd() * 40;
+        g.lineWidth = 1.8 + rnd() * 1.2;
+        needle(x, y, ang + sd * (0.85 + rnd() * 0.5), L, `rgba(${v * 0.55 | 0},${v | 0},${v * 0.55 | 0},${0.85 + rnd() * 0.15})`);
+        if (rnd() < 0.6) needle(x, y, ang + sd * (0.4 + rnd() * 0.3), L * 0.8, `rgba(${v * 0.6 | 0},${v * 1.1 | 0},${v * 0.6 | 0},0.9)`);
+      }
+      if (!depth && i > 3 && i % 5 === 0 && k < 0.8) twig(x, y, ang + (rnd() < 0.5 ? -1 : 1) * (0.5 + rnd() * 0.3), len * (0.45 - k * 0.3), 1);
+    }
+    g.lineWidth = depth ? 1.2 : 2.2; g.strokeStyle = 'rgba(40,30,22,0.9)'; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x, y); g.stroke();
+  };
+  twig(4, H / 2, 0, W - 30, 0);
+  // 밉맵을 직접 만들며 알파를 키움: 멀리서 작아져도 바늘잎이 투명해져 사라지지 않게
+  const mips = [cv]; let prev = cv;
+  while (prev.width > 1 || prev.height > 1) {
+    const c2 = document.createElement('canvas'); c2.width = Math.max(1, prev.width >> 1); c2.height = Math.max(1, prev.height >> 1);
+    const g2 = c2.getContext('2d'); g2.imageSmoothingEnabled = true; g2.imageSmoothingQuality = 'high'; g2.drawImage(prev, 0, 0, c2.width, c2.height);
+    const im = g2.getImageData(0, 0, c2.width, c2.height), d = im.data;
+    for (let i = 3; i < d.length; i += 4) d[i] = Math.min(255, d[i] * 1.55);
+    g2.putImageData(im, 0, 0); mips.push(c2); prev = c2;
+  }
+  const t = new THREE.CanvasTexture(cv); t.mipmaps = mips; t.generateMipmaps = false; t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  BRANCH_TEX = t; return t;
+}
+// 가지 판으로 엮은 침엽수 (높이 1). 층마다 가지 여러 장이 줄기에서 비스듬히 처져 뻗음
+function coniferCards(rnd, tiers, per) {
+  const pos = [], uv = [], col = [], nor = [], idx = [];
+  const add = (x, y, z, u, v, c, nx, ny, nz) => { pos.push(x, y, z); uv.push(u, v); col.push(c, c, c); nor.push(nx, ny, nz); return pos.length / 3 - 1; };
+  // 속을 채우는 어두운 원뿔 (가지 사이로 하늘이 숭숭 비치지 않게)
+  const cs = 8, b0 = pos.length / 3;
+  for (let i = 0; i <= cs; i++) { const a = (i / cs) * 6.283, c = Math.cos(a), s = Math.sin(a); add(c * 0.21, 0.1, s * 0.21, 0, 0.5, 0.16, c, 0.3, s); add(0, 0.98, 0, 1, 0.5, 0.16, c, 0.3, s); }
+  for (let i = 0; i < cs; i++) { const a = b0 + i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+  for (let t = 0; t < tiers; t++) {
+    const f = t / (tiers - 1);
+    const y = 0.1 + f * 0.86 + (rnd() - 0.5) * 0.015;
+    const R = (0.34 * Math.pow(1 - f, 0.95) + 0.04) * (0.85 + rnd() * 0.3);
+    const n = Math.max(3, Math.round(per * (0.55 + 0.45 * (1 - f))));
+    const off = rnd() * 6.28;
+    for (let i = 0; i < n; i++) {
+      const a = off + (i / n) * 6.283 + (rnd() - 0.5) * 0.5;
+      const L = R * (0.85 + rnd() * 0.35), Wd = L * 0.8;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const roll = (rnd() - 0.5) * 1.6; // 판을 가지 축으로 비틀어 여러 방향에서 보이게
+      // 옆 방향(판의 폭): 수평 접선을 roll만큼 세움
+      const tx = -sa * Math.cos(roll), ty = Math.sin(roll), tz = ca * Math.cos(roll);
+      const lift = 0.1 + rnd() * 0.12, droop = 0.35 + rnd() * 0.25;
+      const pts = [[0, 0], [0.5, lift * 0.5], [1, -droop * 0.45]]; // 가지 축을 따라 위로 살짝 올랐다 끝이 처짐
+      const ring = [];
+      pts.forEach(([k, dy], j) => {
+        const x = ca * L * k, z = sa * L * k, yy = y + dy * L;
+        const w = Wd * (j === 0 ? 0.35 : j === 1 ? 1 : 0.8) * 0.5;
+        const c = 0.45 + 0.55 * k;
+        const nx = ca * 0.6, ny = 0.75, nz = sa * 0.6;
+        ring.push([add(x - tx * w, yy - ty * w, z - tz * w, k, 0, c, nx, ny, nz), add(x + tx * w, yy + ty * w, z + tz * w, k, 1, c, nx, ny, nz)]);
+      });
+      for (let j = 0; j < 2; j++) { const A = ring[j], B = ring[j + 1]; idx.push(A[0], B[0], A[1], A[1], B[0], B[1]); }
+    }
+  }
+  // 줄기
+  const bark = 0.12, s0 = pos.length / 3;
+  for (let i = 0; i <= 5; i++) { const a = (i / 5) * 6.283, c = Math.cos(a), s = Math.sin(a); add(c * 0.02, -0.02, s * 0.02, 0, 0, bark, c, 0, s); add(c * 0.008, 0.6, s * 0.008, 0, 0, bark, c, 0, s); }
+  for (let i = 0; i < 5; i++) { const a = s0 + i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setIndex(idx);
+  return g;
+}
+
 function smoothEdge(r, a, b) { const t = Math.min(1, Math.max(0, (r - a) / (b - a))); return 0.35 + 0.65 * t * t * (3 - 2 * t); }
 
 export class World {
@@ -306,8 +391,8 @@ export class World {
   _trees() {
     // 침엽수: 가지 층이 아래로 처지고 끝이 들쭉날쭉한 실루엣 + 둥근 활엽수
     const rnd = mulberry(5);
-    const RSn = this.q.high ? 16 : 12;
-    const kinds = [conifer(mulberry(11), 11, RSn), conifer(mulberry(23), 8, RSn), conifer(mulberry(37), 13, RSn), broadleaf(mulberry(41))];
+    const hi0 = this.q.high;
+    const kinds = [coniferCards(mulberry(11), hi0 ? 15 : 11, 7), coniferCards(mulberry(23), hi0 ? 12 : 9, 6), coniferCards(mulberry(37), hi0 ? 18 : 12, 7), broadleaf(mulberry(41))];
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide });
     mat.onBeforeCompile = (sh) => {
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vTp;')
@@ -327,12 +412,20 @@ export class World {
           { float ne = 0.006; vec3 gq = vec3(needles(vTp + vec3(ne,0,0)), needles(vTp + vec3(0,ne,0)), needles(vTp + vec3(0,0,ne))) - nd;
             normal = normalize(normal - (viewMatrix * vec4(gq / ne * 0.012, 0.0)).xyz); }`);
     };
+    const cardMat = new THREE.MeshStandardMaterial({ map: branchTexture(), vertexColors: true, alphaTest: 0.38, side: THREE.DoubleSide, roughness: 0.95, color: 0x9aa890 });
+    cardMat.onBeforeCompile = (sh) => {
+      // 안쪽·아래쪽 가지는 그늘, 바깥 끝은 달빛을 받음 (+ 나무마다 색 조금씩 다르게)
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vTint;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTint = fract(sin(dot(vec2(instanceMatrix[3][0], instanceMatrix[3][2]), vec2(12.9898,78.233))) * 43758.5453);');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vTint;')
+        .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= mix(vec3(0.85,0.95,0.9), vec3(1.1,1.0,0.85), vTint);');
+    };
     // 가까운 숲은 자세한 나무, 먼 숲은 가지 층을 줄인 나무로 빽빽하게 (빈 공터가 보이지 않게)
-    kinds.push(conifer(mulberry(51), 6, 9), conifer(mulberry(63), 5, 8));
+    kinds.push(coniferCards(mulberry(51), 13, 5), coniferCards(mulberry(63), 11, 5));
     const hi = this.q.high;
     const NEAR = hi ? 3000 : 1000, FAR = hi ? 7000 : 2400;
     const caps = [NEAR * 0.3, NEAR * 0.3, NEAR * 0.25, NEAR * 0.2, FAR * 0.5, FAR * 0.5].map(Math.round);
-    const meshes = kinds.map((g, i) => new THREE.InstancedMesh(g, mat, caps[i]));
+    const meshes = kinds.map((g, i) => new THREE.InstancedMesh(g, i === 3 ? mat : cardMat, caps[i]));
     const cnt = kinds.map(() => 0);
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), pos = new THREE.Vector3();
     const place = (k, x, z, h, w) => {
@@ -350,7 +443,7 @@ export class World {
       const x = Math.cos(a) * r, z = Math.sin(a) * r;
       const cl = fbm(x * 0.025 + 50, z * 0.025, 3);
       if (cl < 0.28 && rnd() > 0.03) continue;
-      const k = rnd() < 0.22 ? 3 : Math.floor(rnd() * 3);
+      const k = rnd() < 0.1 ? 3 : Math.floor(rnd() * 3);
       if (place(k, x, z, (k === 3 ? 5 : 6) + rnd() * 8, 0.8 + rnd() * 0.35)) n++;
     }
     // 2) 숲 가장자리부터 이어지는 빽빽한 숲 (가까운 띠)
@@ -360,7 +453,7 @@ export class World {
       const x = Math.cos(a) * r, z = Math.sin(a) * r;
       const edge = smoothEdge(r, 148, 185);
       if (rnd() > edge * (0.75 + 0.25 * fbm(x * 0.02, z * 0.02 + 9, 2))) continue;
-      const k = rnd() < 0.16 ? 3 : Math.floor(rnd() * 3);
+      const k = rnd() < 0.06 ? 3 : Math.floor(rnd() * 3);
       if (cnt[k] >= caps[k]) { if (cnt.slice(0, 4).every((c, i) => c >= caps[i])) break; continue; }
       place(k, x, z, (k === 3 ? 7 : 9) + rnd() * 11, 0.75 + rnd() * 0.4);
     }

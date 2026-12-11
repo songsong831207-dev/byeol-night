@@ -103,13 +103,13 @@ export class FX {
   // 어둠 조각 하나
   dark(o) {
     if (this.d.length >= this.dmax) return;
-    this.d.push({ x: o.x, y: o.y, z: o.z, vx: o.vx || 0, vy: o.vy || 0, vz: o.vz || 0, life: 0, max: o.life || 1, s: o.s || 0.5, grow: o.grow ?? 1.5, a: o.a ?? 0.8, e: o.e ?? 0.6, drag: o.drag ?? 0.9, g: o.g ?? 1.5, delay: o.delay || 0 });
+    this.d.push({ x: o.x, y: o.y, z: o.z, vx: o.vx || 0, vy: o.vy || 0, vz: o.vz || 0, life: 0, max: o.life || 1, s: o.s || 0.5, grow: o.grow ?? 1.5, a: o.a ?? 0.8, e: o.e ?? 0.6, drag: o.drag ?? 0.88, g: o.g ?? 0.5, delay: o.delay || 0 });
   }
   // 어둠이 찢겨 사방으로 흩어짐 (dir 쪽으로 더 많이)
   darkBurst(x, y, z, n, speed = 7, s = 0.5, life = 1.1, dir = null, delay = 0) {
     for (let i = 0; i < n; i++) {
       const a = Math.random() * 6.28, b = Math.random() * 2 - 1, r = Math.sqrt(1 - b * b), v = speed * (0.25 + Math.random());
-      let vx = Math.cos(a) * r * v, vy = b * v * 0.6 + 1.5, vz = Math.sin(a) * r * v;
+      let vx = Math.cos(a) * r * v, vy = b * v * 0.3 + 0.6, vz = Math.sin(a) * r * v;
       if (dir) { vx += dir[0] * speed * 0.9; vz += dir[1] * speed * 0.9; }
       this.dark({ x: x + (Math.random() - 0.5) * s, y, z: z + (Math.random() - 0.5) * s, vx, vy, vz, s: s * (0.5 + Math.random()), life: life * (0.6 + Math.random() * 0.8), delay });
     }
