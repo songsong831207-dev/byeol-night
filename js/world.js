@@ -417,7 +417,8 @@ export class World {
         .replace('#include <opaque_fragment>', `
           // 번쩍임에 바로 맞아도 종이처럼 하얗게 타지 않게: 센 빛만 부드럽게 눌러 바늘잎 결과 초록이 남게
           { float L = dot(outgoingLight, vec3(0.3, 0.5, 0.2)); float k = 1.0 / (1.0 + L * 2.2);
-            outgoingLight = mix(vec3(L), outgoingLight, 1.0 + 0.8 * (1.0 - k)) * k; outgoingLight = max(outgoingLight, 0.0); }
+            outgoingLight = mix(vec3(L), outgoingLight, 1.0 + 0.8 * (1.0 - k)) * k; outgoingLight = max(outgoingLight, 0.0);
+            outgoingLight *= mix(vec3(1.0), vec3(0.78, 1.0, 0.5), smoothstep(0.03, 0.4, L)); } // 센 빛을 받은 바늘잎은 눈 덮인 듯 하얗지 않고 짙은 초록이 살아남
           #include <opaque_fragment>`);
     };
     const cardMat = new THREE.MeshStandardMaterial({ map: branchTexture(), vertexColors: true, alphaTest: 0.38, side: THREE.DoubleSide, roughness: 0.95, color: 0x9aa890 });
@@ -430,7 +431,8 @@ export class World {
         .replace('#include <opaque_fragment>', `
           // 번쩍임에 바로 맞아도 종이처럼 하얗게 타지 않게: 센 빛만 부드럽게 눌러 바늘잎 결과 초록이 남게
           { float L = dot(outgoingLight, vec3(0.3, 0.5, 0.2)); float k = 1.0 / (1.0 + L * 2.2);
-            outgoingLight = mix(vec3(L), outgoingLight, 1.0 + 0.8 * (1.0 - k)) * k; outgoingLight = max(outgoingLight, 0.0); }
+            outgoingLight = mix(vec3(L), outgoingLight, 1.0 + 0.8 * (1.0 - k)) * k; outgoingLight = max(outgoingLight, 0.0);
+            outgoingLight *= mix(vec3(1.0), vec3(0.78, 1.0, 0.5), smoothstep(0.03, 0.4, L)); } // 센 빛을 받은 바늘잎은 눈 덮인 듯 하얗지 않고 짙은 초록이 살아남
           #include <opaque_fragment>`);
     };
     // 가까운 숲은 자세한 나무, 먼 숲은 가지 층을 줄인 나무로 빽빽하게 (빈 공터가 보이지 않게)

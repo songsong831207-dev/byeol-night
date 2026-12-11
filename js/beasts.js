@@ -723,6 +723,7 @@ function lightBodyMaterial(high = true) {
         col += mix(uWarm, uCool, 0.4) * exp(-max(minD, 0.0) * hk) * 0.022 * smoothstep(uPad * 0.95, uPad * 0.35, minD);   // 상자 끝에 닿기 전에 0이 되어 네모 테두리가 안 생김
         col *= 1.0 - uHurt * (0.4 + 0.25 * sin(uTime * 37.0));
         col *= uAlpha * (0.5 + 0.45 * uBright) * uGain;
+        col = clamp(col, 0.0, 16.0); // 너무 센 값(무한대)이 번짐 단계에서 네모로 퍼지지 않게
         if (max(col.r, max(col.g, col.b)) < 0.002) discard;
         vec3 pHit = ro + rd * (tFirst > 0.0 ? tFirst : clamp(t, tb.x, tEnd));
         vec4 cp = uVP * uWorld * vec4(pHit, 1.0);

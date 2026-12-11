@@ -46,7 +46,7 @@ composer.addPass(bloom);
 // 아주 센 빛(번쩍임 한가운데 등)이 번짐 단계로 그대로 들어가면 번짐 거르개의 끝이 잘려 네모난 빛덩이가 생김 → 들어가는 밝기에 상한
 bloom.materialHighPassFilter.fragmentShader = bloom.materialHighPassFilter.fragmentShader.replace(
   'gl_FragColor = mix( outputColor, texel, alpha );',
-  'vec4 o = mix( outputColor, texel, alpha ); float mo = max(o.r, max(o.g, o.b)); o.rgb *= min(1.0, 2.5 / max(mo, 1e-4)); gl_FragColor = o;');
+  'vec4 o = mix( outputColor, texel, alpha ); float mo = max(o.r, max(o.g, o.b)); if (!(mo < 6e4)) o = vec4(0.0); else o.rgb *= min(1.0, 2.5 / max(mo, 1e-4)); gl_FragColor = o;');
 bloom.materialHighPassFilter.needsUpdate = true;
 composer.addPass(new OutputPass());
 

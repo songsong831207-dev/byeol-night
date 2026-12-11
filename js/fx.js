@@ -37,7 +37,7 @@ export class FX {
         void main(){ vA = aA; vE = aE; vec4 mv = modelViewMatrix * vec4(position,1.0); gl_PointSize = clamp(uPx * 500.0 * aSize / -mv.z, 1.5 * uPx, 90.0 * uPx); gl_Position = projectionMatrix * mv; }`,
       fragmentShader: `varying float vA, vE; void main(){ vec2 q = gl_PointCoord*2.0-1.0; float r = dot(q,q); float a = exp(-r*3.2) * vA; if (a < 0.01) discard;
         // 가장자리가 빛에 타들어 가는 붉은 잉걸
-        vec3 c = mix(vec3(0.006,0.004,0.008), vec3(0.75,0.22,0.05), clamp(vE * 0.6 * smoothstep(0.35, 0.85, r), 0.0, 1.0)); gl_FragColor = vec4(c, a); }`,
+        vec3 c = mix(vec3(0.006,0.004,0.008), vec3(0.75,0.22,0.05), clamp(vE * 0.6 * smoothstep(0.35, 0.85, r) * smoothstep(0.55, 1.0, cos(atan(q.y, q.x) - vE * 23.0)), 0.0, 1.0)); gl_FragColor = vec4(c, a); }`,
       transparent: true, depthWrite: false,
     });
     this.darkPts = new THREE.Points(dg, this.darkMat);
