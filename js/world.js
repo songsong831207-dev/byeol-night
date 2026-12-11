@@ -194,6 +194,7 @@ export class World {
     this._rocks();
     this._trees();
     this._fireflies();
+    this._mist();
     this._lights();
   }
 
@@ -421,7 +422,7 @@ export class World {
             outgoingLight *= mix(vec3(1.0), vec3(0.78, 1.0, 0.5), smoothstep(0.03, 0.4, L)); } // 센 빛을 받은 바늘잎은 눈 덮인 듯 하얗지 않고 짙은 초록이 살아남
           #include <opaque_fragment>`);
     };
-    const cardMat = new THREE.MeshStandardMaterial({ map: branchTexture(), vertexColors: true, alphaTest: 0.38, side: THREE.DoubleSide, roughness: 0.95, color: 0x9aa890 });
+    const cardMat = new THREE.MeshStandardMaterial({ map: branchTexture(), vertexColors: true, alphaTest: 0.38, alphaToCoverage: !!this.q.high, side: THREE.DoubleSide, roughness: 0.95, color: 0x9aa890 });
     cardMat.onBeforeCompile = (sh) => {
       // 안쪽·아래쪽 가지는 그늘, 바깥 끝은 달빛을 받음 (+ 나무마다 색 조금씩 다르게)
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vTint;')
@@ -486,6 +487,45 @@ export class World {
     meshes.forEach((m, i) => { m.count = cnt[i]; this.scene.add(m); });
   }
 
+  _mist() {
+    // 숲 가장자리와 들판 낮은 곳에 깔린 밤안개: 땅에 닿는 아랫단은 흐려져 경계가 안 보이고, 천천히 흘러감
+    const N = this.q.high ? 140 : 70;
+    const g = new THREE.PlaneGeometry(1, 1); g.translate(0, 0.5, 0);
+    const off = new Float32Array(N * 4), rnd = mulberry(77);
+    const mesh = new THREE.InstancedMesh(g, null, N);
+    const m4 = new THREE.Matrix4(), v = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
+    for (let i = 0; i < N; i++) {
+      const band = rnd() < 0.7, r = band ? 120 + rnd() * 120 : 45 + rnd() * 80, a = rnd() * Math.PI * 2;
+      const x = Math.cos(a) * r, z = Math.sin(a) * r, w = band ? 70 + rnd() * 70 : 35 + rnd() * 40, h = w * (0.14 + rnd() * 0.08);
+      m4.compose(v.set(x, terrainH(x, z) - h * 0.25, z), q, s.set(w, h, 1)); mesh.setMatrixAt(i, m4);
+      off[i * 4] = rnd() * 100; off[i * 4 + 1] = band ? 1 : 0.6; off[i * 4 + 2] = 0.4 + rnd() * 0.6; off[i * 4 + 3] = rnd();
+    }
+    g.setAttribute('aO', new THREE.InstancedBufferAttribute(off, 4));
+    const U = this.uniforms;
+    mesh.material = new THREE.ShaderMaterial({
+      uniforms: { uTime: U.uTime, uCol: { value: new THREE.Color(0.1, 0.135, 0.2) }, fogColor: { value: new THREE.Color() }, fogDensity: { value: 0 } },
+      vertexShader: `attribute vec4 aO; varying vec2 vUv; varying vec4 vO; varying float vD;
+        void main(){ vUv = uv; vO = aO; vec3 c = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
+          float sw = length(instanceMatrix[0].xyz), sh = length(instanceMatrix[1].xyz);
+          vec3 toC = cameraPosition - c; toC.y = 0.0; vec3 f = normalize(toC); vec3 rt = vec3(f.z, 0.0, -f.x); // 세로로 선 채 카메라를 봄
+          vec3 wp = c + rt * position.x * sw + vec3(0.0, position.y * sh, 0.0);
+          vec4 mv = viewMatrix * vec4(wp, 1.0); vD = -mv.z; gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: `uniform float uTime; uniform vec3 uCol; varying vec2 vUv; varying vec4 vO; varying float vD;
+        float h(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
+        float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
+        void main(){
+          vec2 p = vec2(vUv.x * 3.0 + vO.x + uTime * 0.02 * vO.z, vUv.y * 1.2);
+          float m = n(p * 1.7) * 0.6 + n(p * 4.1 + 3.0) * 0.4;
+          float a = smoothstep(0.0, 0.35, vUv.y) * smoothstep(1.0, 0.45, vUv.y) * smoothstep(0.0, 0.22, vUv.x) * smoothstep(1.0, 0.78, vUv.x);
+          a *= smoothstep(0.25, 0.75, m) * 0.13 * vO.y * smoothstep(8.0, 40.0, vD); // 코앞에선 안 보이게
+          if (a < 0.003) discard;
+          gl_FragColor = vec4(uCol * (0.8 + 0.4 * m), a); }`,
+      transparent: true, depthWrite: false,
+    });
+    mesh.frustumCulled = false; mesh.renderOrder = 2;
+    this.mist = mesh; this.scene.add(mesh);
+  }
+
   _fireflies() {
     const N = 70;
     const g = new THREE.BufferGeometry();
@@ -510,7 +550,7 @@ export class World {
   }
 
   _lights() {
-    this.hemi = new THREE.HemisphereLight(0x2c3a5e, 0x050605, 0.32);
+    this.hemi = new THREE.HemisphereLight(0x34466e, 0x0a0c08, 0.46); // 달이 없어도 별빛·하늘빛에 들판이 아주 희미하게 보임 (완전한 검정은 오히려 가짜 같음)
     this.scene.add(this.hemi);
     this.moonLight = new THREE.DirectionalLight(0xa9bce6, 0.9);
     this.scene.add(this.moonLight);
@@ -521,9 +561,9 @@ export class World {
   update(dt, t, moonDir, dawn, px) {
     this.uniforms.uTime.value = t;
     this.moonLight.position.copy(moonDir).multiplyScalar(500);
-    this.moonLight.intensity = (0.5 * Math.max(0, Math.min(1, moonDir.y * 4))) * (1 - dawn * 0.3) + dawn * 1.4;
+    this.moonLight.intensity = (0.12 + 0.5 * Math.max(0, Math.min(1, moonDir.y * 4))) * (1 - dawn * 0.3) + dawn * 1.4;
     this.moonLight.color.setRGB(0.66 + dawn * 0.34, 0.74 + dawn * 0.06, 0.9 - dawn * 0.3);
-    this.hemi.intensity = 0.32 + dawn * 1.5;
+    this.hemi.intensity = 0.46 + dawn * 1.4;
     this.scene.fog.color.setRGB(0.039 + dawn * 0.2, 0.07 + dawn * 0.17, 0.133 + dawn * 0.2);
     // 반딧불
     const P = this.ffPts.geometry.attributes.position.array, A = this.ffPts.geometry.attributes.aA.array;

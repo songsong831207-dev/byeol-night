@@ -39,7 +39,8 @@ const demons = new DemonSystem(scene, Q);
 const fx = new FX(scene, Q.high ? 16000 : 7000, { flashLights: Q.high ? 4 : 2 });
 const audio = new Audio();
 
-const composer = new EffectComposer(renderer);
+// 화면 효과 단계를 거쳐도 가장자리 계단 현상이 없게 (숲 가지 끝·풀잎이 깨진 점처럼 보이던 것)
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth * PR, innerHeight * PR, { type: THREE.HalfFloatType, samples: Q.high ? 4 : 0 }));
 composer.addPass(new RenderPass(scene, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.55, 0.42, 0.55);
 composer.addPass(bloom);
