@@ -52,15 +52,16 @@ export class FX {
     const pg = new THREE.PlaneGeometry(1, 1, 1, 24); pg.translate(0, 0.5, 0);
     for (let i = 0; i < 6; i++) {
       const m = new THREE.ShaderMaterial({
-        uniforms: { uA: { value: 0 }, uC: { value: new THREE.Color(1, 0.9, 0.7) }, uF: { value: 0 }, uW: { value: 1 }, uH: { value: 100 }, uT: { value: 0 } },
+        uniforms: { uA: { value: 0 }, uC: { value: new THREE.Color(1, 0.9, 0.7) }, uF: { value: 0 }, uW: { value: 1 }, uH: { value: 100 }, uT: { value: 0 }, uDir: { value: new THREE.Vector3(0, 1, 0) }, uWT: { value: 1 } },
         vertexShader: /* glsl */`
-          uniform float uW, uH; varying vec2 vUv;
+          uniform float uW, uH, uWT; uniform vec3 uDir; varying vec2 vUv;
           void main(){
             vUv = uv;
             vec3 base = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-            vec3 up = vec3(0.0, 1.0, 0.0);
-            vec3 toCam = normalize(cameraPosition - base); vec3 side = normalize(cross(up, toCam));
-            vec3 wp = base + side * position.x * uW + up * position.y * uH;
+            vec3 up = normalize(uDir); // 기둥 방향: 기본은 곧게 위, 소환 때는 땅에서 별자리 중앙 쪽
+            vec3 p = base + up * position.y * uH;
+            vec3 toCam = normalize(cameraPosition - p); vec3 side = normalize(cross(up, toCam));
+            vec3 wp = p + side * position.x * uW * mix(1.0, uWT, position.y); // 먼 위쪽은 굵게 해서 화면에서 가늘어지지 않게
             gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
           }`,
         fragmentShader: /* glsl */`
@@ -69,7 +70,7 @@ export class FX {
             float x = abs(vUv.x - 0.5) * 2.0;
             float y = vUv.y;
             // 내려오는 빛의 앞머리(uF)까지만 보임, 앞머리는 밝고 위로 갈수록 옅어짐
-            float head = 1.0 - smoothstep(uF - 0.02, uF + 0.02, 1.0 - y);
+            float sH = pow(1.0 - uF, 3.0); float head = smoothstep(sH - 0.01 - sH * 0.04, sH + 0.002, y); // 먼 위쪽은 화면에서 짧게 보이니 머리가 땅 가까이로 갈수록 천천히 (화면에서 고르게 내려옴)
             float core = exp(-x * x * 60.0) * 1.2 + exp(-x * x * 7.0) * 0.35 + exp(-x * 2.5) * 0.08;
             float flick = 0.85 + 0.15 * sin(y * 40.0 - uT * 30.0);
             float fade = smoothstep(0.0, 0.08, y) * (0.35 + 0.65 * smoothstep(1.0, 0.0, y));
@@ -90,7 +91,7 @@ export class FX {
     p.on = true; p.t = 0; p.life = o.life || 1.6; p.delay = o.delay || 0; p.fall = o.fall || 0.35;
     p.mesh.position.set(x, y, z);
     const u = p.mesh.material.uniforms;
-    u.uH.value = o.h || 400; u.uW.value = o.w || 6; u.uC.value.setRGB(...(o.c || [1, 0.9, 0.7])); u.uA.value = 0; u.uF.value = 0;
+    u.uH.value = o.h || 400; u.uW.value = o.w || 6; u.uWT.value = o.wt || 1; u.uDir.value.copy(o.dir || new THREE.Vector3(0, 1, 0)); u.uC.value.setRGB(...(o.c || [1, 0.9, 0.7])); u.uA.value = 0; u.uF.value = 0;
   }
   // 별에서 출발해 꼬리를 끌며 흐르는 빛줄기 하나 (점을 촘촘히 이어 하나의 선처럼)
   streak(o) {

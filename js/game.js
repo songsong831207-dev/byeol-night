@@ -200,23 +200,25 @@ function summon(c, viaStroke = true) {
   G.beasts.push(b);
   // 연출: 선이 금빛으로 감기고 → 별빛이 실처럼 모여 → 땅으로 흘러내림
   c.reveal = 0; c.lineObj.material.uniforms.uReveal.value = 0;
-  const cp = camera.position.clone().addScaledVector(cen, 2600);
+  const cp = camera.position.clone().addScaledVector(cen, 2600); // 하늘에서 별자리의 한가운데
   const land = new THREE.Vector3(lx, terrainH(lx, lz) + 2, lz);
-  const top = land.clone().add(new THREE.Vector3(0, 320, 0)).lerp(cp, 0.12);
-  // 별마다 한 줄기 빛이 꼬리를 끌며 한 점으로 모이고 → 한 줄기 빛기둥이 땅에 내리꽂힘
+  // 별마다 한 줄기 빛이 별자리 한가운데로 모이고 → 그 자리에서 빛기둥이 땅으로 내리꽂힘
   const warm = light > 200 ? [1, 0.92, 0.78] : [1, 0.87, 0.64];
   c.stars.forEach((id, i) => {
     const sp = camera.position.clone().addScaledVector(starWorld(id).sub(camera.position).normalize(), 2600);
     const L = lightOf(S[id].grade);
-    fx.streak({ p0: sp, p1: sp.clone().lerp(cp, 0.6), p2: cp.clone().lerp(top, 0.25), p3: top, life: 1.25, delay: 0.35 + i * 0.05, s: 0.5 + L * 0.004, min: 2.2 + Math.min(2.2, L * 0.025), c: warm, n: 30, gap: 0.006 });
+    fx.streak({ p0: sp, p1: sp.clone().lerp(cp, 0.45), p2: sp.clone().lerp(cp, 0.85), p3: cp, life: 1.05, delay: 0.35 + i * 0.04, s: 0.5 + L * 0.004, min: 2.2 + Math.min(2.2, L * 0.025), c: warm, n: 30, gap: 0.006 });
   });
-  // 모인 빛이 땅으로
-  fx.streak({ p0: top, p1: top.clone().lerp(land, 0.3), p2: top.clone().lerp(land, 0.7), p3: land, life: 0.55, delay: 1.55, s: 1.4, min: 6, c: [1, 0.95, 0.85], n: 34, gap: 0.004, ease: 0 });
-  fx.pillar(land.x, land.y - 2, land.z, { delay: 2.05, life: 1.7, h: 520, w: light > 200 ? 9 : 6, c: warm, fall: 0.12 });
-  fx.burst(land.x, land.y, land.z, 40 + Math.min(60, light * 0.2), [1, 0.9, 0.72], 9, 0.18, 0.9, 2.1);
+  // 모인 빛이 별자리 한가운데서 한 번 부풀고
+  fx.spawn({ x: cp.x, y: cp.y, z: cp.z, s: 70, min: 18, life: 0.9, c: warm.map((q) => q * 0.8), drag: 1, delay: 1.3 });
+  fx.spawn({ x: cp.x, y: cp.y, z: cp.z, s: 24, min: 7, life: 0.7, c: [1.3, 1.25, 1.2], drag: 1, delay: 1.35 });
+  // 그 자리에서 땅까지 빛기둥 (머리가 하늘에서 땅으로 내려옴)
+  const up = cp.clone().sub(land), upL = up.length();
+  fx.pillar(land.x, land.y - 2, land.z, { delay: 1.45, life: 2.2, h: upL, dir: up.normalize(), w: light > 200 ? 9 : 6, wt: 14, c: warm, fall: 0.6 });
+  fx.burst(land.x, land.y, land.z, 40 + Math.min(60, light * 0.2), [1, 0.9, 0.72], 9, 0.18, 0.9, 2.05);
   b.landAt = 2.6;
   audio.chord(light);
-  if (light >= 200) G.flashIn = 2.1; // 큰 소환은 빛기둥이 땅에 닿는 순간 하늘이 잠깐 번쩍임
+  if (light >= 200) G.flashIn = 2.05; // 큰 소환은 빛기둥이 땅에 닿는 순간 하늘이 잠깐 번쩍임
   hideHint();
   if (!G.firstSummon) { G.firstSummon = true; startWaves(); setTimeout(() => showHint('어두운 별이 많으면 오른쪽 아래 은하수 흔들기로 다시 굴려 보세요', 5), 9000); }
   return true;
@@ -485,7 +487,7 @@ function nearestDemon(x, z, maxD) {
 function guardTarget(b, others) {
   let best = null, bs = Infinity;
   for (const d of demons.list) {
-    if (!d.alive || d.type === 'bat') continue;
+    if (!d.alive || (d.type === 'bat' && d.alt > 14)) continue; // 낮게 나는 박쥐는 신수가 침
     const dd = Math.hypot(d.x - b.x, d.z - b.z), rC = Math.hypot(d.x, d.z);
     if (dd > 80 && rC > 140) continue;
     // 다른 신수가 이미 붙어 있으면 덜 끌림
@@ -625,7 +627,7 @@ function combatUpdate(dt) {
     const c = b.con;
     // 능력
     if (c.ability === 'heal' && b.abil <= 0) { b.abil = 1; for (const o of living) if (Math.hypot(o.x - b.x, o.z - b.z) < 26) o.hp = Math.min(o.maxHp, o.hp + o.maxHp * 0.025); }
-    let t = b.target && b.target.alive ? b.target : null;
+    let t = b.target && b.target.alive && !(b.target.type === 'bat' && b.target.alt > 14) ? b.target : null;
     if (!t || b.retarget <= 0) { t = c.ability === 'decoy' ? nearestDemon(b.x, b.z, 40) : guardTarget(b, living); b.retarget = 0.6; }
     b.retarget -= dt;
     b.target = t;
@@ -704,12 +706,18 @@ function combatUpdate(dt) {
     const rC = Math.hypot(d.x, d.z);
     danger = Math.max(danger, 1 - clamp((rC - 10) / 110, 0, 1));
     if (d.type === 'bat') {
-      // 언덕 위로 날아올라 하늘의 밝은 별을 삼킴
-      d.alt = Math.min(60, d.alt + dt * (rC < 120 ? 10 : 2));
-      if (rC > 30) { d.x -= (d.x / rC) * spd * dt; d.z -= (d.z / rC) * spd * dt; }
-      d.life = (d.life || 0) + dt;
-      if (d.life > 14 && !d.ate) { d.ate = true; eatStar(d); }
-      if (d.ate) { d.alt += dt * 30; if (d.alt > 120) { d.alive = false; d.dead = 0.5; } }
+      // 숲 위를 낮게 날아와(신수가 칠 수 있음) 언덕 가까이서 하늘로 솟아 밝은 별을 삼키고 떠남
+      // (전에는 별을 삼킨 뒤 높이를 다시 60으로 눌러 언덕 위 하늘에 영영 떠 있는 버그가 있었음)
+      if (!d.ate) {
+        const up = rC < 45, want = up ? 60 : 7 + Math.sin(G.t * 1.3 + d.seed) * 2;
+        d.alt += (want - d.alt) * Math.min(1, dt * (up ? 0.9 : 1.6));
+        if (rC > 30) { d.x -= (d.x / rC) * spd * dt; d.z -= (d.z / rC) * spd * dt; }
+        if (up && d.alt > 50) { d.hover = (d.hover || 0) + dt; if (d.hover > 3) { d.ate = true; eatStar(d); } }
+      } else {
+        d.alt += dt * 30; d.x += (d.x / (rC || 1)) * spd * dt; d.z += (d.z / (rC || 1)) * spd * dt;
+        if (d.alt > 120) { d.alive = false; d.dead = 0.5; }
+      }
+      d.y = terrainH(d.x, d.z);
       d.yaw = Math.atan2(d.z, -d.x);
       continue;
     }
