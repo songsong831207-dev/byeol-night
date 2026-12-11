@@ -63,16 +63,18 @@ export class DemonSystem {
     g.setAttribute('aA', new THREE.BufferAttribute(new Float32Array(this.max), 1));
     g.setAttribute('aE', new THREE.BufferAttribute(new Float32Array(this.max), 1));
     g.setAttribute('aS', new THREE.BufferAttribute(new Float32Array(this.max), 1));
+    g.setAttribute('aL', new THREE.BufferAttribute(new Float32Array(this.max), 1));
     g.setDrawRange(0, 0);
+    this.lights = [];
     this.mat = new THREE.ShaderMaterial({
       uniforms: { uPx: { value: 1 }, uTime: { value: 0 } },
       vertexShader: /* glsl */`
-        attribute float aA; attribute float aE; attribute float aS; uniform float uPx;
-        varying float vA; varying float vE; varying float vS;
-        void main(){ vA = aA; vE = aE; vS = aS; vec4 mv = modelViewMatrix * vec4(position,1.0);
+        attribute float aA; attribute float aE; attribute float aS; attribute float aL; uniform float uPx;
+        varying float vA; varying float vE; varying float vS; varying float vL;
+        void main(){ vA = aA; vE = aE; vS = aS; vL = aL; vec4 mv = modelViewMatrix * vec4(position,1.0);
           gl_PointSize = clamp(uPx * 900.0 * aS / -mv.z, 1.5, 90.0 * uPx); gl_Position = projectionMatrix * mv; }`,
       fragmentShader: /* glsl */`
-        uniform float uTime; varying float vA; varying float vE; varying float vS;
+        uniform float uTime; varying float vA; varying float vE; varying float vS; varying float vL;
         float h(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
         float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
         void main(){
@@ -83,14 +85,15 @@ export class DemonSystem {
           // 가장자리 연기엔 꺼져 가는 불씨 같은 검붉은 기운: 어두운 땅 위에서도 형체가 읽히게
           float em = vE * sm * sm;
           vec3 c = mix(vec3(0.002, 0.001, 0.004), vec3(0.11, 0.015, 0.025), clamp(em, 0.0, 1.0));
-          c += vec3(1.0, 0.36, 0.08) * max(0.0, em - 0.9) * 0.6; // 빛에 맞은 자리는 타들어 가는 주황 잉걸
+          c += vec3(0.24, 0.26, 0.32) * vL * sm * sm * 1.6; // 가까운 신수 빛을 받아 연기 가장자리가 희미하게 드러남 (속은 짙게 남음)
+          c += vec3(1.0, 0.34, 0.07) * smoothstep(0.45, 1.8, em) * 1.6; // 빛에 맞은 자리는 타들어 가는 주황 잉걸
           gl_FragColor = vec4(c, clamp(a, 0.0, 0.92));
         }`,
       transparent: true, depthWrite: false, blending: THREE.NormalBlending,
     });
     this.points = new THREE.Points(g, this.mat);
     this.points.frustumCulled = false;
-    this.points.renderOrder = 4;
+    this.points.renderOrder = 5; // 신수 빛 몸 앞에 선 악귀는 그 빛을 가림
     scene.add(this.points);
     // 붉은 눈
     const eg = new THREE.BufferGeometry();
@@ -139,7 +142,7 @@ export class DemonSystem {
 
   update(dt, t, camera) {
     const P = this.points.geometry.attributes.position.array, A = this.points.geometry.attributes.aA.array;
-    const E = this.points.geometry.attributes.aE.array, S = this.points.geometry.attributes.aS.array;
+    const E = this.points.geometry.attributes.aE.array, S = this.points.geometry.attributes.aS.array, Lt = this.points.geometry.attributes.aL.array;
     const EP = this.eyes.geometry.attributes.position.array, EA = this.eyes.geometry.attributes.aA.array, ES = this.eyes.geometry.attributes.aS.array;
     let k = 0, ek = 0;
     for (const d of this.list) {
@@ -149,6 +152,10 @@ export class DemonSystem {
       const grow = Math.min(1, d.spawnT * 0.8);
       const fade = d.alive ? grow : Math.max(0, 1 - d.dead);
       const flap = d.type === 'bat' ? Math.sin(t * 14 + d.seed) : 0;
+      // 근처 신수에게서 받는 빛 (가까울수록, 신수가 클수록)
+      let lit = 0;
+      for (const L of this.lights) { const dx = d.x - L.x, dy = d.y + d.alt + sz * 0.5 - L.y, dz = d.z - L.z; lit += (L.r * L.r) / (dx * dx + dy * dy + dz * dz + 1); }
+      lit = Math.min(1, lit * 0.9) * (d.alive ? 1 : 0.5);
       for (let i = 0; i < an.length && k < this.max; i++) {
         const a = an[i];
         let lx = a.p[0], ly = a.p[1], lz = a.p[2];
@@ -166,7 +173,8 @@ export class DemonSystem {
         P[k * 3 + 1] = d.y + d.alt + wy;
         P[k * 3 + 2] = d.z - wx * sy + wz * cy;
         A[k] = fade * (1 - life * life) * (a.edge ? 0.6 : 0.95) * (d.hitFlash > 0 ? 0.6 : 1);
-        E[k] = d.alive ? (a.edge ? 0.55 : 0.12) + d.hitFlash * 6 : 0;
+        E[k] = d.alive ? (a.edge ? 0.55 : 0.12) + d.hitFlash * 10 : 0;
+        Lt[k] = lit * (a.edge ? 0.9 : 0.12);
         S[k] = sz * (0.075 + a.seed * 0.085) * (d.type === 'bat' ? 0.7 : 1);
         k++;
       }
@@ -187,6 +195,7 @@ export class DemonSystem {
         P[k * 3 + 2] = d.z - wx * sy + wz * cy + drift * 0.35;
         A[k] = fade * Math.sin(Math.PI * life) * (0.16 + 0.12 * (1 - sd)) * (d.hitFlash > 0 ? 0.6 : 1);
         E[k] = d.alive ? 0.22 * (1 - life) : 0;
+        Lt[k] = lit * 0.8;
         S[k] = sz * (0.08 + 0.2 * life + sd * 0.05) * (d.type === 'bat' ? 0.7 : 1);
         k++;
       }
@@ -219,7 +228,7 @@ export class DemonSystem {
     this.pools.instanceMatrix.needsUpdate = true; this.poolA.needsUpdate = true;
     const g = this.points.geometry;
     g.setDrawRange(0, k);
-    for (const n of ['position', 'aA', 'aE', 'aS']) g.attributes[n].needsUpdate = true;
+    for (const n of ['position', 'aA', 'aE', 'aS', 'aL']) g.attributes[n].needsUpdate = true;
     this.eyes.geometry.setDrawRange(0, ek);
     for (const n of ['position', 'aA', 'aS']) this.eyes.geometry.attributes[n].needsUpdate = true;
     this.mat.uniforms.uTime.value = t;

@@ -504,7 +504,7 @@ function beastMul(b) {
 function damageDemon(d, dmg, b) {
   if (!d.alive) return;
   if (G.combos.hunt && d.target && d.target.con && d.target.con.ability === 'decoy') dmg *= 1.4;
-  d.hp -= dmg; d.hitFlash = 0.3;
+  d.hp -= dmg; d.hitFlash = 0.45;
   // 빛에 맞은 어둠이 찢겨 나감: 맞은 반대쪽으로 검은 조각, 찢긴 자리엔 잉걸 불티
   const cy = d.y + d.alt + d.size * 0.5;
   let dir = null;
@@ -542,16 +542,19 @@ function attackFx(b, t) {
   const glow = (p, k, delay) => { fx.spawn({ x: p.x, y: p.y, z: p.z, s: ts * 1.6 * k, min: 8, life: 0.3, c: hot.map((q) => q * 0.55), drag: 1, delay }); fx.spawn({ x: p.x, y: p.y, z: p.z, s: ts * 0.5 * k, min: 4, life: 0.18, c: [1.3, 1.25, 1.2], drag: 1, delay }); };
   if (style === 'claw' || style === 'bite') {
     // 발톱 세 줄기가 비스듬히 그어짐 (물기는 위아래로 맞물리는 두 줄)
+    const Pc = P.clone(); Pc.y = Math.max(P.y, b.y + H * 0.32); Pc.lerp(new THREE.Vector3(b.x, Pc.y, b.z), 0.15);
     const R = Math.max(ts * 1.6, H * 0.5), m = style === 'bite' ? 0 : -0.75 + (Math.random() - 0.5) * 0.5;
     const rows = style === 'bite' ? [-1, 1] : [-1, 0, 1];
     for (const i of rows) {
       const mm = style === 'bite' ? (i < 0 ? Math.PI * 0.5 : -Math.PI * 0.5) : m;
       const u = camR, v = camU, rad = new THREE.Vector3().addScaledVector(u, Math.cos(mm)).addScaledVector(v, Math.sin(mm));
       const gap = style === 'bite' ? R * 0.2 : i * R * 0.2;
-      const c = P.clone().addScaledVector(rad, -(R - gap));
-      fx.slash({ c, u, v, R, a0: mm - 0.85, a1: mm + 0.85, s: 0.8 + H * 0.07, min: 4.5, life: 0.36, sweep: 0.1, col: hot, n: 56, delay: style === 'bite' ? 0 : (i + 1) * 0.025 });
+      const c = Pc.clone().addScaledVector(rad, -(R - gap));
+      fx.slash({ c, u, v, R, a0: mm - 1.0, a1: mm + 1.0, s: 0.9 + H * 0.08, min: 5, life: 0.42, sweep: 0.1, col: hot, n: 64, delay: style === 'bite' ? 0 : (i + 1) * 0.025 });
     }
-    glow(P, 1, 0.05); flashAt(P, 420 + H * 25, 30 + H, 0.3);
+    // 발톱 끝에서 튀는 빛 부스러기
+    for (let i = 0; i < 30; i++) { const a = m + rand(-0.6, 0.6); fx.spawn({ x: Pc.x, y: Pc.y, z: Pc.z, vx: camR.x * Math.cos(a) * rand(8, 20) + rand(-3, 3), vy: Math.sin(a) * rand(6, 16) + 3, vz: camR.z * Math.cos(a) * rand(8, 20) + rand(-3, 3), s: 0.35 + H * 0.01, min: 2.6, life: rand(0.4, 0.8), c: hot, g: -6, drag: 0.9, delay: 0.06 }); }
+    glow(Pc, 1.2, 0.05); flashAt(Pc, 520 + H * 28, 34 + H, 0.32);
   } else if (style === 'horn') {
     // 들이받기: 부딪친 자리에서 빛의 고리가 땅을 훑고 퍼짐
     const g = new THREE.Vector3(t.x, terrainH(t.x, t.z) + 0.3, t.z);
@@ -966,6 +969,7 @@ function step(rawDt, doRender) {
     const alpha = b.alive ? clamp(formT * 2, 0, 1) : 1 - clamp(b.dissolveT / 2.2, 0, 1);
     b.body.update(dt, T, { pos: new THREE.Vector3(b.x, b.y, b.z), yaw: b.yaw, move: b.move, atk: b.atkT, hp: b.hp / b.maxHp, alpha: formT < 0 ? 0 : alpha, hurt: b.hurt, cam: camera.position, vp: VP });
   }
+  demons.lights = G.beasts.filter((b) => b.alive && b.born > b.landAt).map((b) => { const H = b.con.size * b.body.scaleK; return { x: b.x, y: b.y + H * 0.45, z: b.z, r: H * 0.7 }; });
   demons.update(dt, T, camera);
   fx.update(dt);
   // 삼각 결계 표시

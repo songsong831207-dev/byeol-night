@@ -37,12 +37,12 @@ export class FX {
         void main(){ vA = aA; vE = aE; vec4 mv = modelViewMatrix * vec4(position,1.0); gl_PointSize = clamp(uPx * 500.0 * aSize / -mv.z, 1.5 * uPx, 90.0 * uPx); gl_Position = projectionMatrix * mv; }`,
       fragmentShader: `varying float vA, vE; void main(){ vec2 q = gl_PointCoord*2.0-1.0; float r = dot(q,q); float a = exp(-r*3.2) * vA; if (a < 0.01) discard;
         // 가장자리가 빛에 타들어 가는 붉은 잉걸
-        vec3 c = mix(vec3(0.006,0.004,0.008), vec3(0.9,0.35,0.12), vE * smoothstep(0.15, 0.9, r)); gl_FragColor = vec4(c, a); }`,
+        vec3 c = mix(vec3(0.006,0.004,0.008), vec3(0.75,0.22,0.05), clamp(vE * 0.5 * smoothstep(0.0, 0.8, r), 0.0, 1.0)); gl_FragColor = vec4(c, a); }`,
       transparent: true, depthWrite: false,
     });
     this.darkPts = new THREE.Points(dg, this.darkMat);
     this.darkPts.frustumCulled = false;
-    this.darkPts.renderOrder = 6;
+    this.darkPts.renderOrder = 9; // 빛 위에 그려져서 빛 속에서 어둠 조각이 튀는 게 보임
     scene.add(this.darkPts);
     // 번쩍임 조명: 공격이 닿을 때 주변 땅·나무를 잠깐 밝힘
     this.flashes = [];
@@ -111,7 +111,7 @@ export class FX {
       const a = Math.random() * 6.28, b = Math.random() * 2 - 1, r = Math.sqrt(1 - b * b), v = speed * (0.25 + Math.random());
       let vx = Math.cos(a) * r * v, vy = b * v * 0.3 + 0.6, vz = Math.sin(a) * r * v;
       if (dir) { vx += dir[0] * speed * 0.9; vz += dir[1] * speed * 0.9; }
-      this.dark({ x: x + (Math.random() - 0.5) * s, y, z: z + (Math.random() - 0.5) * s, vx, vy, vz, s: s * (0.5 + Math.random()), life: life * (0.6 + Math.random() * 0.8), delay });
+      this.dark({ x: x + (Math.random() - 0.5) * s, y, z: z + (Math.random() - 0.5) * s, vx, vy, vz, s: s * (0.5 + Math.random()), life: life * (0.6 + Math.random() * 0.8), e: 0.6 + Math.random() * 0.8, delay });
     }
   }
   // 번쩍임 조명
