@@ -1105,8 +1105,8 @@ if (DEV.has('dev')) {
     }
     if (DEV.has('step')) G.fixedDt = +DEV.get('step');
     if (DEV.has('relic')) offerRelic(() => {});
-    window.__dbg = { demons, G, camera, sky, S, STARS, conById, fx, attackFx, damageDemon, step };
-    if (DEV.has('hidehud')) document.querySelectorAll('#hint,#label,#banner,#clock,#hud,#compass,#hill,#skip,#shards,#titleText,#title').forEach((e) => (e.style.display = 'none'));
+    window.__dbg = { demons, G, camera, sky, S, STARS, conById, fx, attackFx, damageDemon, step, summon, view, GRADE_VIS };
+    if (DEV.has('hidehud')) document.querySelectorAll('#hint,#label,#banner,#clock,#hud,#compass,#hill,#skip,#shards,#titleText,#title,.edge').forEach((e) => (e.style.display = 'none'));
   }, 200);
 }
 applyView();

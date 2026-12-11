@@ -84,8 +84,8 @@ export class DemonSystem {
           if (a < 0.01) discard;
           // 가장자리 연기엔 꺼져 가는 불씨 같은 검붉은 기운: 어두운 땅 위에서도 형체가 읽히게
           float em = vE * sm * sm;
-          vec3 c = mix(vec3(0.002, 0.001, 0.004), vec3(0.11, 0.015, 0.025), clamp(em, 0.0, 1.0));
-          c += vec3(0.24, 0.26, 0.32) * vL * sm * sm * 1.6; // 가까운 신수 빛을 받아 연기 가장자리가 희미하게 드러남 (속은 짙게 남음)
+          vec3 c = mix(vec3(0.002, 0.001, 0.004), vec3(0.07, 0.01, 0.018), clamp(em, 0.0, 1.0));
+          c += vec3(0.17, 0.19, 0.23) * vL * sm * sm * 1.6; // 가까운 신수 빛을 받아 연기 가장자리가 희미하게 드러남 (속은 짙게 남음)
           c += vec3(1.0, 0.34, 0.07) * smoothstep(0.45, 1.8, em) * 1.6; // 빛에 맞은 자리는 타들어 가는 주황 잉걸
           gl_FragColor = vec4(c, clamp(a, 0.0, 0.92));
         }`,
@@ -175,7 +175,7 @@ export class DemonSystem {
         A[k] = fade * (1 - life * life) * (a.edge ? 0.6 : 0.95) * (d.hitFlash > 0 ? 0.6 : 1);
         E[k] = d.alive ? (a.edge ? 0.55 : 0.12) + d.hitFlash * 10 : 0;
         Lt[k] = lit * (a.edge ? 0.9 : 0.12);
-        S[k] = sz * (0.075 + a.seed * 0.085) * (d.type === 'bat' ? 0.7 : 1);
+        S[k] = sz * (0.095 + a.seed * 0.1) * (d.type === 'bat' ? 0.7 : 1);
         k++;
       }
       // 몸에서 풀려 나와 바람에 흩어지는 연기 꼬리 (형체 경계를 흐림)
