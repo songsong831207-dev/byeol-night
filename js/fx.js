@@ -216,7 +216,7 @@ export class FX {
       alive.push(p);
       let f = p.life / p.max;
       if (p.path) {
-        let s = p.ease === 2 ? f * f * (0.35 + 0.65 * f) : p.ease ? f * f * (3 - 2 * f) : f; // 2: 떨어지듯 처음엔 느리게 점점 빠르게
+        let s = p.ease === 3 ? f * (0.45 + 0.55 * f) : p.ease === 2 ? f * f * (0.35 + 0.65 * f) : p.ease ? f * f * (3 - 2 * f) : f; // 2: 떨어지듯 처음엔 느리게 점점 빠르게
         // persp: 먼 하늘에서 가까운 땅 쪽으로 곧게 오는 빛 — 화면에서 고른 빠르기로 보이게 (먼 쪽은 순식간에 지나감)
         const [a, b, c, d] = p.path;
         if (p.persp) { s = f / (p.persp * (1 - f) + f); p.x = a.x + (d.x - a.x) * s; p.y = a.y + (d.y - a.y) * s; p.z = a.z + (d.z - a.z) * s; } else {
