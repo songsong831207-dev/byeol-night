@@ -159,6 +159,38 @@ function conDist(c, x, y) {
   for (const id of c.stars) { const A = scr[id]; if (A.on) d = Math.min(d, Math.hypot(x - A.x, y - A.y)); }
   return d;
 }
+// 8차: 산 능선·숲·지평선에 가려진 별 (보이지 않으니 그 별로 가는 선은 자동으로 이어 줌)
+const ridgeCache = new Map();
+function ridgeAlt(dx, dz) {
+  // 카메라에서 그 방위로 땅·먼 산·숲 실루엣이 하늘을 가리는 높이각(라디안)
+  const key = Math.round(Math.atan2(dz, dx) * 120);
+  const hit = ridgeCache.get(key); if (hit && T - hit.t < 1) return hit.a;
+  const L = Math.hypot(dx, dz) || 1, ux = dx / L, uz = dz / L, cy = camera.position.y;
+  let best = -0.2;
+  for (let r = 30; r < 2600; r *= 1.12) {
+    const x = camera.position.x + ux * r, z = camera.position.z + uz * r;
+    const h = terrainH(x, z) + (r < 1000 ? 16 : 6); // 숲 높이
+    best = Math.max(best, Math.atan2(h - cy, r));
+  }
+  ridgeCache.set(key, { t: T, a: best });
+  return best;
+}
+function hiddenStar(id) {
+  const d = starWorld(id).sub(camera.position).normalize();
+  const alt = Math.asin(clamp(d.y, -1, 1));
+  return alt < Math.max(0.036, ridgeAlt(d.x, d.z) + 0.008);
+}
+// 가려진 별에 닿는 선 (손으로 못 이으니 저절로 이어짐)
+function autoLine(c, i) { const [a, b] = c.lines[i]; return hiddenStar(a) || hiddenStar(b); }
+function linkLine(c, i, from) { if (c.linked.has(i)) return false; c.linked.add(i); c.linkRev[i] = c.lines[i][0] === from ? 0 : 1; return true; }
+// 보이는 선을 다 이었으면 가려진 선은 저절로 이어 마무리
+function checkDone(c) {
+  for (let i = 0; i < c.lines.length; i++) if (!c.linked.has(i) && !autoLine(c, i)) return false;
+  let k = 0;
+  c.lines.forEach(([a, b], i) => { if (!c.linked.has(i)) { const fromA = c.linked.size && c.lines.some(([p, q], j) => c.linked.has(j) && (p === a || q === a)); linkLine(c, i, fromA ? a : b); k++; } });
+  if (k) { audio.sparkle(); }
+  return true;
+}
 function available(id) { const s = S[id]; return s.risen && !s.sleeping && !s.eaten && s.rise < 0; }
 function conInfo(c) {
   const up = c.stars.filter(available).length;
@@ -226,7 +258,7 @@ function summon(c, viaStroke = true) {
   G.beasts.push(b);
   // 연출 (강림): 별자리 별들이 차례로 띵·띵·띵 반짝 → 별마다 빛줄기가 뻗어 나와 착지할 자리 위 허공 한 점으로 모임
   //   → 모인 빛이 부풀어 빛 덩어리가 됨 → 그 빛이 땅으로 내리꽂히고 → 착지 충격파·솟는 빛·화면 흔들림
-  c.reveal = viaStroke ? 1 : 0; c.lineObj.material.uniforms.uReveal.value = c.reveal; // 직접 이은 별자리는 선이 이미 다 있음
+  c.reveal = viaStroke ? 1 : 0; c.lineObj.material.uniforms.uReveal.value = c.reveal; c.flashT = 0; // 직접 이은 별자리는 선이 이미 다 있음
   const land = new THREE.Vector3(lx, terrainH(lx, lz) + 2, lz);
   const warm = light > 200 ? [1, 0.92, 0.78] : [1, 0.87, 0.64];
   const big = clamp(light / 260, 0.6, 1.6);
@@ -242,6 +274,7 @@ function summon(c, viaStroke = true) {
   const DROP = clamp(0.5 + AIR / 600, 0.55, 0.95);
   const T0 = T3 + DROP; // 땅에 닿음
   const Dair = camera.position.distanceTo(air); // 별을 이 거리로 당겨 와서 계산 (화면 위치는 별 자리 그대로)
+  const gSpin = Math.random() < 0.5 ? 1 : -1; // 모여드는 빛이 휘감기는 방향
   const ord = c.stars.slice(); // 이은 순서대로 울리도록: 선 순서를 따라 별을 늘어놓음
   { const seen = new Set(), o = []; for (const [a, b] of c.lines) for (const id of [a, b]) if (!seen.has(id)) { seen.add(id); o.push(id); } for (const id of c.stars) if (!seen.has(id)) o.push(id); ord.splice(0, ord.length, ...o); }
   // 1) 별마다 차례로 띵: 십자 빛살이 크게 번쩍
@@ -266,16 +299,31 @@ function summon(c, viaStroke = true) {
     const np = camera.position.clone().addScaledVector(sp.clone().sub(camera.position).normalize(), Dair); // 화면에서 별과 같은 자리
     const dir = np.clone().sub(air), dl = dir.length(); dir.normalize();
     const tb = T1 + i * 0.02;
-    fx.pillar(air.x, air.y, air.z, { delay: tb, life: T0 - tb + 0.15, h: dl, dir, w: 0.03 * Dair * (0.8 + 0.2 * k), wt: 1, c: tw.map((q) => q * 0.9), fall: TRV, hold: T3 - tb + DROP * 0.3 });
+    // 8차: 굵은 막대 대신 가는 빛의 실 (뻣뻣한 막대처럼 보이지 않게) — 빛의 주인공은 아래의 휘어 드는 혜성 줄기
+    fx.pillar(air.x, air.y, air.z, { delay: tb, life: T0 - tb + 0.1, h: dl, dir, w: 0.011 * Dair * (0.8 + 0.2 * k), wt: 1, c: tw.map((q) => q * 0.42), fall: TRV, hold: T3 - tb, soft: 0 });
     // 빛의 흐름: 별 → 모이는 곳 → 땅. 여러 물결이 이어서 흘러 끊김이 없음
     const via = air.clone().lerp(land, 0.12);
+    // 8차: 별에서 나온 빛이 한쪽으로 살짝 휘감기며 모여듦 (소용돌이) — 곧은 막대가 아니라 혜성처럼 머리는 밝고 꼬리는 가늘게
+    const sd = np.clone().sub(air), swirl = cR.clone().multiplyScalar(-sd.dot(cU)).addScaledVector(cU, sd.dot(cR)).multiplyScalar(0.32 * gSpin);
     for (let w = 0; w < 3; w++) {
       const dly = tb + w * 0.11, lf = T0 - dly + w * 0.04;
-      fx.streak({ p0: np, p1: air.clone().lerp(np, 0.25), p2: via, p3: land, life: lf, delay: dly, s: (1.0 + L * 0.008) * (1 - w * 0.2), min: (4.5 + Math.min(3, L * 0.03)) * (1 - w * 0.2), c: tw.map((q) => q * (1.2 - w * 0.25)), n: 18, gap: 0.01, ease: 3 });
+      fx.streak({ p0: np, p1: np.clone().lerp(air, 0.35).add(swirl), p2: via, p3: land, life: lf, delay: dly, s: (0.8 + L * 0.006) * (1 - w * 0.22), min: (4 + Math.min(2.5, L * 0.025)) * (1 - w * 0.22), c: tw.map((q) => q * (1.25 - w * 0.3)), n: 22, gap: 0.009, ease: 3 });
     }
+    // 빛이 떠나는 순간 별 자리에 작은 빛 고리가 퍼짐 (별이 빛을 내어 주는 느낌)
+    for (let j = 0; j < 10; j++) { const a = (j / 10) * 6.283; const q = np.clone().addScaledVector(cR, Math.cos(a) * 0.012 * Dair).addScaledVector(cU, Math.sin(a) * 0.012 * Dair); fx.spawn({ x: q.x, y: q.y, z: q.z, vx: (cR.x * Math.cos(a) + cU.x * Math.sin(a)) * 0.05 * Dair, vy: (cR.y * Math.cos(a) + cU.y * Math.sin(a)) * 0.05 * Dair, vz: (cR.z * Math.cos(a) + cU.z * Math.sin(a)) * 0.05 * Dair, s: 0.004 * Dair, min: 2.2, life: 0.45, c: tw.map((v) => v * 0.6), drag: 0.9, delay: tb }); }
   });
   // 3) 빛이 모이는 순간 그 자리에 에너지 구체가 맺힘 (모여드는 동안 부풀어 오르며 곧바로 내려감)
-  const OC = 4.2 * big * clamp(Dair / 140, 0.8, 2), OH = 13 * big * clamp(Dair / 140, 0.8, 2);
+  const OC = 5.2 * big * clamp(Dair / 140, 0.8, 2), OH = 17 * big * clamp(Dair / 140, 0.8, 2);
+  // 8차: 빛이 다 모이는 순간 구체에서 십자 빛살이 크게 번쩍 (별 하나가 새로 태어나는 듯)
+  for (let j = 1; j <= 12; j++) {
+    const off = j * OC * 0.55, w = 1 - j / 13;
+    for (const [ax, sg, ln] of [[cR, 1, 1.5], [cR, -1, 1.5], [cU, 1, 1], [cU, -1, 1]]) {
+      const q = air.clone().addScaledVector(ax, off * sg * ln);
+      fx.spawn({ x: q.x, y: q.y, z: q.z, s: OC * 0.32 * w, min: 3.2 * w + 0.8, life: 0.34, c: warm.map((v) => v * (0.5 + 0.6 * w)), drag: 1, delay: T2 - 0.03 + j * 0.006 });
+    }
+  }
+  // 구체 둘레를 도는 빛 고리 (빛이 모이는 동안 조여 듦)
+  { const nR = Q.high ? 40 : 24; for (let i = 0; i < nR; i++) { const a = (i / nR) * 6.283, r = OH * 1.05; const q = air.clone().addScaledVector(cR, Math.cos(a) * r).addScaledVector(cU, Math.sin(a) * r * 0.42); fx.spawn({ x: q.x, y: q.y, z: q.z, vx: (air.x - q.x) * 1.4, vy: (air.y - q.y) * 1.4, vz: (air.z - q.z) * 1.4, s: OC * 0.09, min: 2.4, life: 0.32, c: warm.map((v) => v * 0.7), drag: 1, delay: T2 - 0.2 + (i / nR) * 0.12 }); } }
   for (let p = 0; p < 4; p++) {
     const d = T2 - 0.12 + p * 0.05, g = (p + 1) / 4;
     fx.spawn({ x: air.x, y: air.y, z: air.z, s: OC * g, min: 8 + 14 * g, life: T3 - d + 0.02, c: [1.25, 1.2, 1.12].map((q) => q * (0.35 + 0.15 * g)), drag: 1, delay: d });
@@ -287,7 +335,7 @@ function summon(c, viaStroke = true) {
     const dir = cR.clone().multiplyScalar(Math.cos(a)).addScaledVector(cU, Math.sin(a));
     const tan = cR.clone().multiplyScalar(-Math.sin(a)).addScaledVector(cU, Math.cos(a)).multiplyScalar(spin);
     const p0 = air.clone().addScaledVector(dir, r);
-    fx.streak({ p0, p1: p0.clone().addScaledVector(tan, r * 0.7).addScaledVector(dir, -r * 0.3), p2: air.clone().addScaledVector(tan, r * 0.35).addScaledVector(dir, r * 0.15), p3: air, life: 0.4, delay: T2 - 0.2 + Math.random() * 0.2, s: 0.6 * big, min: 2.4, c: warm.map((q) => q * 0.7), n: 16, gap: 0.012 });
+    fx.streak({ p0, p1: p0.clone().addScaledVector(tan, r * 0.7).addScaledVector(dir, -r * 0.3), p2: air.clone().addScaledVector(tan, r * 0.35).addScaledVector(dir, r * 0.15), p3: air, life: 0.4, delay: T2 - 0.2 + Math.random() * 0.2, s: 0.6 * big, min: 2.4, c: warm.map((q) => q * 0.7), n: 26, gap: 0.006 });
   }
   // 4) 구체가 그대로 이어서 내려감 (쉼 없이, 처음부터 움직이며 점점 빨라짐) + 뒤로 빛 꼬리
   const mid1 = air.clone().lerp(land, 0.33), mid2 = air.clone().lerp(land, 0.66);
@@ -304,18 +352,18 @@ function summon(c, viaStroke = true) {
     const n = Math.round(ringN * nk), r = RR * rk;
     for (let i = 0; i < n; i++) {
       const a = (i / n) * 6.283, x = land.x + Math.cos(a) * r, z = land.z + Math.sin(a) * r;
-      fx.spawn({ x, y: terrainH(x, z) + 1.3, z, s: 0.9, min: 2.8, life: 1.7, c: warm.map((q) => q * (rk === 1 ? 0.9 : 0.55)), drag: 1, delay: T2 + (i / n) * 0.35, fade: 1 });
+      fx.spawn({ x, y: terrainH(x, z) + 1.3, z, s: 2.4, min: 5, life: 1.5, c: warm.map((q) => q * (rk === 1 ? 0.2 : 0.12)), drag: 1, delay: T3 + DROP * 0.45 + (i / n) * 0.22, fade: 1 }); // 8차: 구체가 땅 가까이 와서야 고리가 그려짐 (너무 일찍 떠서 점선처럼 보이던 것)
     }
   }
   for (let i = 0; i < 8; i++) { // 고리 안 여덟 갈래 빛살
     const a = (i / 8) * 6.283 + 0.2;
-    for (let j = 2; j < 10; j++) { const r = RR * 0.72 * (j / 10), x = land.x + Math.cos(a) * r, z = land.z + Math.sin(a) * r; fx.spawn({ x, y: terrainH(x, z) + 1.3, z, s: 0.7, min: 2.2, life: 1.4, c: warm.map((q) => q * 0.5), drag: 1, delay: T2 + 0.2 + j * 0.012 }); }
+    for (let j = 2; j < 10; j++) { const r = RR * 0.72 * (j / 10), x = land.x + Math.cos(a) * r, z = land.z + Math.sin(a) * r; fx.spawn({ x, y: terrainH(x, z) + 1.3, z, s: 1.6, min: 3.6, life: 1.2, c: warm.map((q) => q * 0.16), drag: 1, delay: T3 + DROP * 0.6 + j * 0.012 }); }
   }
   // 6) 착지: 하얀 번쩍임 → 땅을 훑는 빛의 충격파 두 겹 → 솟구치는 빛 알갱이 → 오래 남는 땅의 빛
-  fx.spawn({ x: land.x, y: land.y + 1, z: land.z, s: 30 * big + 20, min: 50, life: 0.35, c: [1.4, 1.35, 1.3], drag: 1, delay: T0 });
-  fx.spawn({ x: land.x, y: land.y + 3, z: land.z, s: 90 * big + 40, min: 110, life: 0.7, c: warm.map((q) => q * 0.45), drag: 1, delay: T0 });
+  fx.spawn({ x: land.x, y: land.y + 1, z: land.z, s: 18 * big + 12, min: 34, life: 0.3, c: [1.3, 1.2, 1.05], drag: 1, delay: T0 }); // 8차: 작고 따뜻하게 (하얗게 뭉개지지 않게)
+  fx.spawn({ x: land.x, y: land.y + 3, z: land.z, s: 90 * big + 40, min: 110, life: 0.7, c: warm.map((q) => q * 0.28), drag: 1, delay: T0 }); // 8차: 하얗게 뭉개지지 않게 낮춤
   // 땅에서 터져 오르는 넓은 빛 (짧고 굵은 빛기둥)
-  fx.pillar(land.x, land.y - 2, land.z, { delay: T0, life: 0.7, h: 70, w: 26 + 10 * big, wt: 1.4, c: warm.map((q) => q * 0.6), fall: 0.05, soft: 1 });
+  fx.pillar(land.x, land.y - 2, land.z, { delay: T0, life: 0.75, h: 80, w: 15 + 6 * big, wt: 1.6, c: warm.map((q) => q * 0.42), fall: 0.06, soft: 1 });
   const shockN = Q.high ? 130 : 70;
   for (const [sp, sz, cc, dl] of [[48 + 16 * big, 2.0, 1, 0], [30 + 8 * big, 1.4, 0.6, 0.1]]) {
     for (let i = 0; i < shockN; i++) {
@@ -507,8 +555,10 @@ canvas.addEventListener('pointerdown', (e) => {
   if (ms && ms.on && Math.hypot(ms.x - e.clientX, ms.y - e.clientY) < 60 && !G.meteor.caught) { catchMeteor(); return; }
   updateScreen();
   const canLink = G.state === 'play' || (G.state === 'opening' && G.ot > 17);
-  const R0 = e.pointerType === 'mouse' ? 38 : 52;
+  const R0 = e.pointerType === 'mouse' ? 44 : 60;
   if (canLink && startLink(e.clientX, e.clientY, R0)) { drag = { mode: 'stroke', r: R0 }; stroke = []; LINK.px = e.clientX; LINK.py = e.clientY; }
+  // 8차: 별을 잇던 중이거나 이을 수 있는 별자리 가까이를 누르면 하늘을 돌리지 않음 → 손가락이 별에 닿는 순간 거기서부터 이어짐
+  else if (canLink && nearLinkable(e.clientX, e.clientY)) drag = { mode: 'seek', r: R0 };
   else drag = { mode: 'look', x: e.clientX, y: e.clientY, yaw: view.yaw, pitch: view.pitch };
 });
 canvas.addEventListener('pointermove', (e) => {
@@ -517,6 +567,10 @@ canvas.addEventListener('pointermove', (e) => {
   if (drag && drag.mode === 'look') {
     const k = (view.fov / 62) * 0.0042;
     view.yaw = drag.yaw + (e.clientX - drag.x) * k; view.pitch = drag.pitch + (e.clientY - drag.y) * k; view.tYaw = null;
+  } else if (drag && drag.mode === 'seek') {
+    G.linkPtr = { x: e.clientX, y: e.clientY };
+    const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+    for (const ev of evs.length ? evs : [e]) if (startLink(ev.clientX, ev.clientY, drag.r)) { drag.mode = 'stroke'; LINK.px = ev.clientX; LINK.py = ev.clientY; break; }
   } else if (drag && drag.mode === 'stroke') {
     G.linkPtr = { x: e.clientX, y: e.clientY };
     // 빠르게 슥 그어도 놓치지 않게 사이사이 지나간 자리를 모두 따라감
@@ -528,7 +582,9 @@ canvas.addEventListener('pointermove', (e) => {
 });
 function endPtr(e) {
   ptrs.delete(e.pointerId);
-  if (drag && (drag.mode === 'stroke' || drag.mode === 'done')) G.linkPtr = null;
+  // 손을 뗄 때 다음 별 쪽으로 40%만 넘게 그었어도 그 방향이 맞으면 이어 줌
+  if (drag && drag.mode === 'stroke' && LINK.cur && LINK.px != null) linkStep(LINK.px, LINK.py, drag.r, true);
+  if (drag && (drag.mode === 'stroke' || drag.mode === 'done' || drag.mode === 'seek')) G.linkPtr = null;
   if (ptrs.size === 0) drag = null;
 }
 canvas.addEventListener('pointerup', endPtr);
@@ -542,6 +598,14 @@ function nearStar(x, y, R, cons, skip, lit) {
   for (const c of cons) for (const id of c.stars) { if (id === skip) continue; const A = scr[id]; if (!A || !A.on) continue; if (lit && !litStar(id)) continue; const d = Math.hypot(x - A.x, y - A.y); if (d < bd) { bd = d; best = id; } }
   return best;
 }
+// 잇던 별자리 둘레(넉넉히) 또는 이을 수 있는 별자리 바로 곁인지
+function nearLinkable(x, y) {
+  if (LINK.c && T - LINK.last < 9 && conDist(LINK.c, x, y) < 150) return true;
+  for (const c of CONSTELLATIONS) if (conReady(c) && conDist(c, x, y) < 46) return true;
+  return false;
+}
+// 별을 잇는 중인지 (이 동안은 하늘이 돌지 않고 멈춰 있음)
+function linking() { return !!(drag && (drag.mode === 'stroke' || drag.mode === 'seek')) || !!(LINK.c && T - LINK.last < 2.5); }
 function clearLink(c) { if (!c || c.active) return; c.linked.clear(); }
 function startLink(x, y, R) {
   const cons = LINK.c ? [LINK.c] : CONSTELLATIONS;
@@ -564,36 +628,47 @@ function moveLink(x, y, R) {
 }
 // 손가락이 지금 별에서 이웃 별 쪽으로 대충 그 방향을 따라 충분히 가면 그 선을 이어 줌.
 // 정확히 별 위를 지나지 않아도 되고, 그은 만큼만 이어짐 (자동으로 끝까지 잇지는 않음)
-function linkStep(x, y, R) {
+function linkStep(x, y, R, loose = false) {
   const cons = LINK.c ? [LINK.c] : LINK.cands;
   const A = scr[LINK.cur]; if (!A || !A.on) return;
   let best = null, bs = Infinity;
-  for (const c of cons) c.lines.forEach(([a, b], i) => {
-    if (a !== LINK.cur && b !== LINK.cur) return;
-    const id = a === LINK.cur ? b : a, B = scr[id]; if (!B || !B.on) return;
+  const tryTo = (c, path, id, from) => {
+    const B = scr[id]; if (!B || !B.on || hiddenStar(id)) return;
     const dx = B.x - A.x, dy = B.y - A.y, L = Math.max(1, Math.hypot(dx, dy));
     const ax = x - A.x, ay = y - A.y, t = (ax * dx + ay * dy) / (L * L), perp = Math.abs(ax * dy - ay * dx) / L;
     const dB = Math.hypot(x - B.x, y - B.y);
-    const ok = (dB < Math.min(R * 0.85, L * 0.42) && t > 0.5) || (t > 0.7 && t < 1.6 && perp < Math.max(R * 0.9, L * 0.38)); // 선의 절반은 넘게 그어야 이어짐
+    // 선의 절반은 넘게 그어야 이어짐 (손을 뗄 때는 40%만 넘어도 그 방향이면 이어 줌)
+    const ok = (dB < Math.min(R, L * 0.45) && t > 0.45) || (t > (loose ? 0.4 : 0.66) && t < 1.7 && perp < Math.max(R * 1.05, L * 0.42));
     if (!ok) return;
-    const sc = perp / L + Math.abs(1 - t) * 0.6 + (c.linked.has(i) ? 0.12 : 0);
-    if (sc < bs) { bs = sc; best = { c, i, id }; }
+    const done = path.every((i) => c.linked.has(i));
+    const sc = perp / L + Math.abs(1 - t) * 0.6 + (done ? 0.12 : 0) + (path.length - 1) * 0.05;
+    if (sc < bs) { bs = sc; best = { c, path, id }; }
+  };
+  for (const c of cons) c.lines.forEach(([a, b], i) => {
+    if (a !== LINK.cur && b !== LINK.cur) return;
+    const id = a === LINK.cur ? b : a;
+    if (!hiddenStar(id)) tryTo(c, [i], id);
+    else {
+      // 가려진 별을 건너 그 너머 보이는 별까지 한 번에 (가려진 선도 같이 이어짐)
+      c.lines.forEach(([p, q], j) => { if (j === i || (p !== id && q !== id)) return; const id2 = p === id ? q : p; if (id2 !== LINK.cur) tryTo(c, [i, j], id2); });
+    }
   });
   if (best) {
-    const { c, i, id } = best;
+    const { c, path, id } = best;
     if (!LINK.c) { LINK.c = c; LINK.cands = [c]; }
-    if (!c.linked.has(i)) {
-      c.linked.add(i); c.linkRev[i] = c.lines[i][0] === LINK.cur ? 0 : 1;
+    let from = LINK.cur, added = false;
+    for (const i of path) { const [p, q] = c.lines[i]; if (linkLine(c, i, from)) added = true; from = p === from ? q : p; }
+    if (added) {
       audio.link(c.linked.size - 1);
       const p = scr[id]; G.linkPops = (G.linkPops || []).concat({ x: p.x, y: p.y, t: 0 });
     }
     LINK.cur = id; LINK.last = T;
-    if (c.linked.size === c.lines.length) finishLink(c);
+    if (checkDone(c)) finishLink(c);
     return;
   }
   // 이웃이 아닌 별: 이미 이어 둔 별이면 거기로 건너뛰어 다른 가지를 이을 수 있음
   if (LINK.c) {
-    const id = nearStar(x, y, R * 0.7, [LINK.c], LINK.cur);
+    const id = nearStar(x, y, R * 0.75, [LINK.c], LINK.cur);
     if (id && LINK.c.lines.some(([a, b], i) => LINK.c.linked.has(i) && (a === id || b === id))) { LINK.cur = id; LINK.last = T; }
   }
 }
@@ -610,9 +685,12 @@ function linkUpdate(dt) {
   if (LINK.c && !(drag && drag.mode === 'stroke') && T - LINK.last > 9) { clearLink(LINK.c); LINK.c = null; LINK.cands = null; LINK.cur = null; }
   if (LINK.cands && !LINK.c && !(drag && drag.mode === 'stroke') && T - LINK.last > 2) { LINK.cands = null; LINK.cur = null; }
   // 완성했지만 별이 모자라 기다리던 별자리는 별이 떠오르면 바로 소환
-  if (LINK.c && LINK.c.linked.size === LINK.c.lines.length && conInfo(LINK.c).ok && G.state === 'play') finishLink(LINK.c);
+  if (LINK.c && LINK.c.linked.size && checkDone(LINK.c) && conInfo(LINK.c).ok && G.state === 'play') finishLink(LINK.c);
   for (const c of CONSTELLATIONS) {
-    if (c.active) { if (!c.segsAll) { c.segsAll = true; sky.setAllSegs(c.lineObj, 1); c.linkOn.fill(1); } continue; }
+    if (c.active) { // 8차: 아직 덜 그어진 선(산에 가려 저절로 이어진 선 포함)은 툭 생기지 않고 스르르 자라남
+      if (!c.segsAll) { let all = true; for (let i = 0; i < c.lines.length; i++) { if (c.linkOn[i] < 1) { c.linkOn[i] = Math.min(1, c.linkOn[i] + dt * 3.2); sky.setSeg(c.lineObj, i, c.linkOn[i], c.linkRev[i] || 0); } if (c.linkOn[i] < 1) all = false; } if (all) c.segsAll = true; }
+      continue;
+    }
     if (c.segsAll) { c.segsAll = false; c.linked.clear(); c.linkOn.fill(0); sky.setAllSegs(c.lineObj, 0); continue; }
     for (let i = 0; i < c.lines.length; i++) {
       const want = c.linked.has(i) ? 1 : 0, v = c.linkOn[i];
@@ -1936,7 +2014,15 @@ function step(rawDt, doRender) {
     if (c.active && c.active.alive) {
       c.reveal = Math.min(1, (c.reveal || 0) + dt * 1.6);
       u.uReveal.value = c.reveal;
-      a = c.active.born < 2.5 ? 1.0 : 0.16;
+      // 8차: 완성 직후엔 또렷하게, 빛이 땅으로 빠져나가면서 서서히 옅어짐 (굵은 막대처럼 번지지 않게 0.8까지만)
+      const bn = c.active.born;
+      a = bn < 1.3 ? 0.5 : bn < 3 ? 0.5 - 0.36 * (bn - 1.3) / 1.7 : 0.14;
+      if (c.flashT != null) {
+        c.flashT += dt;
+        u.uSweep.value = c.flashT / 0.6 * 1.3 - 0.15;
+        u.uFlash.value = c.flashT < 0.6 ? 1 : Math.max(0, 1 - (c.flashT - 0.6) / 0.5);
+        if (c.flashT > 1.1) { c.flashT = null; u.uFlash.value = 0; }
+      }
       u.uColor.value.setRGB(1, 0.84, 0.55);
     } else {
       u.uReveal.value = 1;
@@ -1986,7 +2072,10 @@ function step(rawDt, doRender) {
   sky.flash = Math.max(G.flash * 0.9, sky.flash - dt * 0.8);
   if (G.state === 'play') {
     // 밤새 하늘이 빠르게 돌고(16시간 분), 밤이 깊을수록 하늘이 남쪽으로 기울어 남반구 별자리까지 88개가 모두 떠오름 (게임 설정)
-    const f = clamp(G.t / DAWN_T, 0, 1), u = clamp((f - 0.12) / 0.83, 0, 1), sf = u * u * (3 - 2 * u);
+    // 8차: 별을 잇는 동안엔 하늘이 멈추고, 다 이은 뒤 조금 빠르게 따라잡음 (잇던 별이 손가락 밑에서 미끄러지지 않게)
+    if (G.skyT == null || G.skyT > G.t) G.skyT = G.t;
+    if (!linking()) G.skyT = Math.min(G.t, G.skyT + dt * (G.t - G.skyT > 0.05 ? 2.2 : 1));
+    const f = clamp(G.skyT / DAWN_T, 0, 1), u = clamp((f - 0.12) / 0.83, 0, 1), sf = u * u * (3 - 2 * u);
     sky.moonT = f; sky.lst = 5.4 + f * 16; sky.lat = 37.5 - 72.5 * sf;
   }
   if (G.ending) {
@@ -2144,7 +2233,7 @@ function drawOverlay(dt) {
     if (LINK.cur && (LINK.c === c || (LINK.cands && LINK.cands.includes(c)))) c.lines.forEach(([a, b], i) => { if (c.linked.has(i)) return; if (a === LINK.cur) next.add(b); if (b === LINK.cur) next.add(a); });
     // 아직 이을 선이 남은 별은 은은한 빛무리로 또렷하게 (이어 가다 남은 별을 놓치지 않게)
     const left = new Set();
-    c.lines.forEach(([a, b], i) => { if (!c.linked.has(i)) { left.add(a); left.add(b); } });
+    c.lines.forEach(([a, b], i) => { if (!c.linked.has(i) && !autoLine(c, i)) { left.add(a); left.add(b); } });
     for (const id of left) {
       const A = scr[id]; if (!A.on) continue;
       const rr = busy ? 18 : 12, al = (busy ? 0.62 : 0.3) * k * (0.85 + 0.15 * Math.sin(T * 3 + id.length));
@@ -2234,7 +2323,7 @@ if (DEV.has('dev')) {
     }
     if (DEV.has('step')) G.fixedDt = +DEV.get('step');
     if (DEV.has('relic')) offerRelic(() => {});
-    window.__dbg = { pickMove, startDuel, hurtBeast, startUlt, conReady, litStar, world, terrainH, demons, G, camera, sky, S, STARS, conById, fx, attackFx, damageDemon, step, summon, view, GRADE_VIS, bloom, LINK, startLink, moveLink, updateScreen, scr, drag: (d) => { drag = d; } };
+    window.__dbg = { pickMove, startDuel, hurtBeast, startUlt, hiddenStar, autoLine, checkDone, conReady, litStar, world, terrainH, demons, G, camera, sky, S, STARS, conById, fx, attackFx, damageDemon, step, summon, view, GRADE_VIS, bloom, LINK, startLink, moveLink, updateScreen, scr, drag: (d) => { drag = d; } };
     if (DEV.has('hidehud')) document.querySelectorAll('#hint,#label,#banner,#clock,#hud,#compass,#hill,#skip,#shards,#titleText,#title,.edge').forEach((e) => (e.style.display = 'none'));
   }, 200);
 }

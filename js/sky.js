@@ -299,7 +299,7 @@ export class Sky {
     g.setAttribute('aRev', new THREE.Float32BufferAttribute(new Float32Array(con.lines.length * 4), 1));
     g.setIndex(idx);
     const m = new THREE.ShaderMaterial({
-      uniforms: { uReveal: { value: 1 }, uN: { value: con.lines.length }, uAlpha: { value: 0 }, uColor: { value: new THREE.Color(1, 0.85, 0.55) }, uTime: { value: 0 }, uRes: this.lineU.uRes, uPx: this.lineU.uPx },
+      uniforms: { uReveal: { value: 1 }, uN: { value: con.lines.length }, uAlpha: { value: 0 }, uSweep: { value: -1 }, uFlash: { value: 0 }, uColor: { value: new THREE.Color(1, 0.85, 0.55) }, uTime: { value: 0 }, uRes: this.lineU.uRes, uPx: this.lineU.uPx },
       vertexShader: /* glsl */`
         attribute vec3 aOther; attribute float aSeg; attribute float aEnd; attribute float aSide; attribute float aOn; attribute float aRev;
         uniform float uReveal, uN, uPx; uniform vec2 uRes;
@@ -324,13 +324,13 @@ export class Sky {
           gl_Position = vec4(sp / (uRes * 0.5) * c0.w, c0.z, c0.w);
         }`,
       fragmentShader: /* glsl */`
-        uniform float uAlpha, uTime, uPx; uniform vec3 uColor;
+        uniform float uAlpha, uTime, uPx, uSweep, uFlash; uniform vec3 uColor;
         varying float vF; varying float vT; varying float vS; varying float vLen;
         void main(){
           if (vF <= 0.0) discard;
           // 가로 단면: 가는 심 + 옅은 번짐
           float x = abs(vS);
-          float prof = exp(-x * x * 55.0) * 0.95 + exp(-x * x * 7.0) * 0.22 + exp(-x * x * 2.0) * 0.06; // 실처럼 가는 빛의 심 + 은은한 번짐
+          float prof = exp(-x * x * 110.0) * 0.95 + exp(-x * x * 12.0) * 0.14 + exp(-x * x * 2.5) * 0.04; // 8차: 더 가는 심 (굵은 막대처럼 번지지 않게) // 실처럼 가는 빛의 심 + 은은한 번짐
           prof *= smoothstep(1.0, 0.75, x);
           // 별 근처는 비워 둠 (화면에서 약 9픽셀), 끝으로 갈수록 서서히 나타남
           float px = vT * vLen, rem = (1.0 - vT) * vLen;
@@ -340,7 +340,10 @@ export class Sky {
           float flow = 0.78 + 0.22 * sin(vT * 6.2832 * 1.5 - uTime * 1.6);
           // 선을 따라 흘러가는 작은 빛 알갱이 (별과 별 사이로 빛이 오가는 느낌)
           float bead = pow(0.5 + 0.5 * sin(px / (11.0 * uPx) - uTime * 2.4), 24.0) * exp(-x * x * 18.0) * 1.4;
-          gl_FragColor = vec4(uColor * uAlpha * (prof * flow + bead) * ends * 0.9, 1.0);
+          // 8차: 별자리가 완성되는 순간 선마다 빛 한 줄기가 이은 방향으로 달려감 (별자리가 불이 켜지듯 나타남)
+          float sw = exp(-pow((vT - uSweep) * 4.5, 2.0)) * uFlash;
+          float lit = (prof + exp(-x * x * 16.0) * 0.5) * sw * 1.5 + prof * uFlash * 0.25;
+          gl_FragColor = vec4((uColor * uAlpha * (prof * flow + bead) * 0.9 + mix(uColor, vec3(1.0), 0.6) * lit) * ends, 1.0);
         }`,
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
     });
